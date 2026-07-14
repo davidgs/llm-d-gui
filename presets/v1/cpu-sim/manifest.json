@@ -1,0 +1,11 @@
+{
+  "id": "cpu-sim",
+  "label": "CPU Simulator",
+  "description": "CPU-based simulator for development and testing without GPUs.",
+  "wellLitPath": "basic-sim",
+  "accelerator": "cpu",
+  "requiresGpu": false,
+  "supportsPd": false,
+  "requiredSecrets": [],
+  "defaultModel": "facebook/opt-125m"
+}

@@ -1,0 +1,11 @@
+{
+  "id": "pd-disaggregation-nvidia",
+  "label": "P/D Disaggregation (NVIDIA)",
+  "description": "Prefill/decode disaggregation with NIXL KV transfer on NVIDIA GPUs.",
+  "wellLitPath": "pd-disaggregation",
+  "accelerator": "nvidia",
+  "requiresGpu": true,
+  "supportsPd": true,
+  "requiredSecrets": ["llm-d-hf-token"],
+  "defaultModel": "Qwen/Qwen3-32B"
+}

@@ -1,0 +1,11 @@
+{
+  "id": "wide-ep-lws",
+  "label": "Wide Expert Parallelism (MoE)",
+  "description": "Multi-node MoE deployment using LeaderWorkerSet for wide expert parallelism.",
+  "wellLitPath": "wide-ep-lws",
+  "accelerator": "nvidia",
+  "requiresGpu": true,
+  "supportsPd": false,
+  "requiredSecrets": ["llm-d-hf-token"],
+  "defaultModel": "deepseek-ai/DeepSeek-R1"
+}

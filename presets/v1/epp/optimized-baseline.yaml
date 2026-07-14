@@ -1,0 +1,11 @@
+plugins:
+  - name: prefix-cache-scorer
+  - name: load-aware-scorer
+schedulingProfiles:
+  - name: default
+    plugins:
+      - name: prefix-cache-scorer
+      - name: load-aware-scorer
+flowControl:
+  maxRequests: 1000
+  maxBytes: 10485760

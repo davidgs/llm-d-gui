@@ -1,0 +1,108 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: llm-d-gui
+  namespace: llm-d-gui
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: llm-d-gui
+rules:
+  - apiGroups: ["authorization.k8s.io"]
+    resources: ["subjectaccessreviews"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["namespaces", "pods", "pods/log", "events", "configmaps", "secrets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/status"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "jobs/status"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["gateways", "httproutes"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["inference.networking.k8s.io"]
+    resources: ["inferencepools", "inferenceobjectives"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["inference.networking.x-k8s.io"]
+    resources: ["inferencemodels", "inferencepoolimports"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["llm-d.ai"]
+    resources: ["inferencemodelrewrites"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: llm-d-gui
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: llm-d-gui
+subjects:
+  - kind: ServiceAccount
+    name: llm-d-gui
+    namespace: llm-d-gui
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-d-gui
+  namespace: llm-d-gui
+  labels:
+    app: llm-d-gui
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: llm-d-gui
+  template:
+    metadata:
+      labels:
+        app: llm-d-gui
+    spec:
+      serviceAccountName: llm-d-gui
+      containers:
+        - name: llm-d-gui
+          image: ghcr.io/llm-d/llm-d-gui:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: APP_DISABLE_AUTH
+              value: "false"
+            - name: PRESETS_DIR
+              value: /presets/v1
+            - name: ALLOWED_NAMESPACES
+              value: "llm-d,llm-d-gui"
+          volumeMounts:
+            - name: presets
+              mountPath: /presets
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+      volumes:
+        - name: presets
+          configMap:
+            name: llm-d-gui-presets
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-d-gui
+  namespace: llm-d-gui
+spec:
+  selector:
+    app: llm-d-gui
+  ports:
+    - port: 80
+      targetPort: 8080

@@ -1,0 +1,11 @@
+{
+  "id": "optimized-baseline-nvidia",
+  "label": "Optimized Baseline (NVIDIA)",
+  "description": "Prefix-cache aware routing with load-aware balancing on NVIDIA GPUs.",
+  "wellLitPath": "optimized-baseline",
+  "accelerator": "nvidia",
+  "requiresGpu": true,
+  "supportsPd": false,
+  "requiredSecrets": ["llm-d-hf-token"],
+  "defaultModel": "Qwen/Qwen3-32B"
+}

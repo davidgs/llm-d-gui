@@ -1,0 +1,11 @@
+{
+  "id": "standalone-gpu",
+  "label": "Standalone GPU",
+  "description": "Single decode pool deployment on NVIDIA GPUs.",
+  "wellLitPath": "basic",
+  "accelerator": "nvidia",
+  "requiresGpu": true,
+  "supportsPd": false,
+  "requiredSecrets": ["llm-d-hf-token"],
+  "defaultModel": "Qwen/Qwen3-32B"
+}

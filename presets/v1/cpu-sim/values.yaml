@@ -1,0 +1,13 @@
+modelArtifacts:
+  name: facebook/opt-125m
+  uri: hf://facebook/opt-125m
+  size: 5Gi
+accelerator:
+  type: cpu
+decode:
+  create: true
+  replicas: 1
+prefill:
+  create: false
+routing:
+  servicePort: 8000

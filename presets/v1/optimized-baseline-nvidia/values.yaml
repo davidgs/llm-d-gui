@@ -1,0 +1,16 @@
+modelArtifacts:
+  name: Qwen/Qwen3-32B
+  uri: hf://Qwen/Qwen3-32B
+  authSecretName: llm-d-hf-token
+  size: 80Gi
+accelerator:
+  type: nvidia
+decode:
+  create: true
+  replicas: 2
+prefill:
+  create: false
+routing:
+  servicePort: 8000
+  parentRefs:
+    - name: llm-d-gateway

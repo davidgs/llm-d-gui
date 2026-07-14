@@ -1,0 +1,18 @@
+modelArtifacts:
+  name: deepseek-ai/DeepSeek-R1
+  uri: hf://deepseek-ai/DeepSeek-R1
+  authSecretName: llm-d-hf-token
+  size: 500Gi
+accelerator:
+  type: nvidia
+multinode: true
+decode:
+  create: true
+  replicas: 1
+  parallelism:
+    tensor: 8
+    data: 1
+prefill:
+  create: false
+routing:
+  servicePort: 8000
