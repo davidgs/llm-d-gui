@@ -5,6 +5,23 @@ Builds on [docs/llm-d-gui-feasibility.md](llm-d-gui-feasibility.md). Target stac
 **Phase 1 assumption:** `llm-d-infra` is already installed; GUI manages model lifecycle and observability.
 **Deployment target:** [llm-d-incubation/llm-d-modelservice](https://github.com/llm-d-incubation/llm-d-modelservice) Helm chart (not legacy `llm-d-deployer`).
 
+Living current-state docs: [architecture.md](architecture.md), [observability.md](observability.md), [README.md](../README.md).
+
+## Implementation status (current)
+
+| Area | Status | Notes |
+|------|--------|-------|
+| Phase 1 scaffold + presets + models + playground | **Done** | Home page is **Topology** (replaces early “Cluster Overview”) |
+| Health + Grafana deep links + Prom KPIs | **Done** | `GET …/metrics`, health bar, Topology panel |
+| Topology fleet map / multi-ns graph | **Done** | `internal/topology`; layout persistence in browser |
+| Phase 2 APIs (bootstrap, routing, pools, autoscaling, EPP, validate) | **Done (API)** | UI pages exist; polish varies |
+| Phase 3 APIs (clusters, benchmarks, drift) + YAML Studio | **Done (API / basic UI)** | Multi-cluster and benchmarks usable; advanced EPP editor still thin |
+| Auth / RBAC templates | **Partial** | `APP_DISABLE_AUTH`, SAR path, `manifests/rbac/roles.yaml` |
+| In-cluster OIDC proxy | **Not required for current host** | Optional production layer |
+
+The sections below remain the design plan. Feature maps and task checklists are
+annotated where the product diverged (notably Topology vs Overview).
+
 ---
 
 ## System Architecture (All Phases)
@@ -64,18 +81,24 @@ llm-d-gui/
     k8s/              # client-go wrappers, GVK registry, enrichment
     helm/             # helm-sdk install/upgrade/status
     presets/          # well-lit path → values.yaml mapper
+    topology/         # multi-namespace fleet graph
     watch/            # shared K8s watches → SSE fan-out
     prom/             # Prometheus query helpers
-    config/           # runtime config (namespaces, Grafana URLs)
+    grafana/          # dashboard UID discovery
+    bootstrap/ fleet/ benchmark/ drift/ validator/ auth/ config/
   web/                # React SPA (Vite)
-    src/pages/
+    src/pages/        # Topology (home), Models, Deploy, Routing, …
     src/services/
-    src/components/
+    src/components/   # ClusterHealthBar, ObservabilityPanel, …
   presets/            # versioned preset bundles (JSON/YAML)
-  manifests/          # Kustomize: Deployment, SA, ClusterRole, Ingress
+  manifests/          # Kustomize + observability PodMonitors
+  scripts/            # start-gui.sh (host / local process helper)
   docs/
+    architecture.md   # living current-state architecture
+    observability.md
+    remote-host.md
     llm-d-gui-feasibility.md
-    architecture.md   # living doc derived from this plan
+    llm-d-gui-phased-architecture.md  # this plan
 ```
 
 ### Cross-Cutting Architectural Decisions
@@ -89,7 +112,7 @@ llm-d-gui/
 | **Real-time status** | Shared K8s watch per `(namespace, GVK)` → SSE to browsers | Model pulls and pod startup take minutes |
 | **Long operations** | Async job records + watch underlying Jobs/Pods | Helm install is synchronous but model download is not |
 | **Validation** | Server-side preset validator before Helm upgrade | Fail fast on HF token, port mismatch, incompatible P/D config |
-| **Observability** | Phase 1: Grafana deep links; Phase 2+: embedded panels via Prometheus API | Reuse existing llm-d dashboards |
+| **Observability** | Grafana deep links + curated Prometheus KPIs in health bar / Topology; topology edges for monitoring stack | Reuse llm-d dashboards; avoid full Grafana embed |
 
 ---
 
@@ -103,13 +126,13 @@ llm-d-gui/
 
 | UI View | User actions | Backend integration |
 |---------|-------------|---------------------|
-| **Cluster Overview** | View gateway, router/EPP, Redis, infra Helm release health | List Deployments/Services in target namespace; read `llm-d-infra` Helm release status |
+| **Topology** (shipped; replaces Overview) | Fleet map + full graph across inference + related monitoring namespaces; drag layout (persisted) | `GET /api/namespaces/{ns}/topology`; health + Prom KPIs |
 | **Model Catalog** | Browse presets (hardware + well-lit path) | Static preset registry in `presets/v1/` |
 | **Deploy Model** | Form: model URI, HF secret, accelerator, replicas, P/D toggle | `PresetEngine` → Helm values → `helm upgrade --install` |
 | **Model List** | List deployed models, filter by status | Helm releases labeled `app.kubernetes.io/managed-by=llm-d-gui` + underlying Deployments/Pods |
 | **Model Detail** | Replicas, conditions, events, pod logs, YAML | K8s enrichment: Helm release → Deployments → Pods → Events |
 | **Inference Playground** | Send chat/completions to gateway endpoint | Proxy or direct-link to Gateway OpenAI endpoint (configurable) |
-| **Metrics** | Open Grafana dashboards | `/api/config` returns Grafana base URL + dashboard UIDs |
+| **Metrics** | Open Grafana dashboards; curated Prom KPIs in header / Topology | `/api/config` + `GET …/metrics` |
 
 ### Phase 1 Data Model
 
@@ -154,6 +177,8 @@ Namespace-scoped REST (mirrors KServe):
 ```
 GET  /api/config                          # namespaces, Grafana URLs, gateway endpoint
 GET  /api/namespaces/{ns}/health          # infra component summary
+GET  /api/namespaces/{ns}/metrics         # curated Prom KPIs + Grafana links
+GET  /api/namespaces/{ns}/topology        # multi-namespace fleet graph
 GET  /api/namespaces/{ns}/models          # list Helm releases + aggregated status
 GET  /api/namespaces/{ns}/models/{name}   # detail + enrichment
 POST /api/namespaces/{ns}/models          # deploy from preset (async)
@@ -216,7 +241,7 @@ Source values from [llm-d-benchmark config/scenarios/guides/](https://github.com
 
 **5. Grafana integration**
 - *Problem:* llm-d ships dashboard JSON, not embeddable UI.
-- *Solution:* `/api/config` returns `grafanaBaseUrl` + dashboard permalinks. Phase 1 uses deep links; avoid iframe auth complexity.
+- *Solution:* `/api/config` returns `grafanaBaseUrl` + dashboard permalinks (UID discovery via Grafana API). Curated Prometheus KPIs via `/api/namespaces/{ns}/metrics`. Avoid iframe auth complexity.
 
 **6. Auth/RBAC**
 - *ClusterRole for GUI SA:* `subjectaccessreviews/create`, Helm release CRUD in allowed namespaces, read/write on Deployments/Pods/Events/Logs, read on `inference.networking.k8s.io` resources.
@@ -225,10 +250,11 @@ Source values from [llm-d-benchmark config/scenarios/guides/](https://github.com
 ### Phase 1 Deliverables
 
 - Go API server with Helm deploy, K8s enrichment, SSE watches
-- React UI: overview, catalog, deploy wizard, model list/detail, playground
-- 3–5 presets for NVIDIA standalone + optimized baseline
+- React UI: topology (home), catalog, deploy wizard, model list/detail, playground
+- 3–5 presets for NVIDIA standalone + optimized baseline (+ wide-ep-lws, cpu-sim)
 - Kustomize manifests for in-cluster deployment
 - `docs/architecture.md` with API reference
+- Prometheus KPIs + Grafana deep links
 
 ### Phase 1 Success Criteria
 
@@ -239,12 +265,12 @@ Source values from [llm-d-benchmark config/scenarios/guides/](https://github.com
 
 ### Phase 1 Implementation Tasks
 
-- [ ] Scaffold Go API server + React SPA + Kustomize manifests (`cmd/server`, `internal/`, `web/`, `manifests/`)
-- [ ] Implement K8s client wrappers, Helm SDK deploy/status, health probe for `llm-d-infra`
-- [ ] Build preset engine with 3–5 `llm-d-modelservice` bundles (optimized-baseline, standalone-gpu, pd-disaggregation)
-- [ ] Implement Phase 1 REST API + SSE watch hub for models, pods, and events
-- [ ] Build React views: cluster overview, model catalog/deploy, model detail, inference playground, Grafana links
-- [ ] Add SAR auth, ClusterRole, namespace allowlist, `APP_DISABLE_AUTH` dev mode
+- [x] Scaffold Go API server + React SPA + Kustomize manifests (`cmd/server`, `internal/`, `web/`, `manifests/`)
+- [x] Implement K8s client wrappers, Helm SDK deploy/status, health probe for `llm-d-infra`
+- [x] Build preset engine with 3–5 `llm-d-modelservice` bundles (optimized-baseline, standalone-gpu, pd-disaggregation)
+- [x] Implement Phase 1 REST API + SSE watch hub for models, pods, and events
+- [x] Build React views: topology (fleet map), model catalog/deploy, model detail, inference playground, Grafana + Prom KPIs
+- [x] Add SAR auth, ClusterRole templates, namespace allowlist, `APP_DISABLE_AUTH` dev mode
 
 ---
 
@@ -373,10 +399,10 @@ Implement via K8s Roles — GUI SAR enforces per-request; document Role template
 
 ### Phase 2 Implementation Tasks
 
-- [ ] Build bootstrap wizard with preflight checks and `llm-d-infra` Helm install
-- [ ] Add `InferenceObjective`/`InferenceModelRewrite` CRUD, traffic split UI, cross-resource validator
-- [ ] Extend deploy/detail forms for P/D, parallelism, WVA/HPA/KEDA autoscaling
-- [ ] Add EPP preset selector, batch resource create, admin vs model-owner RBAC templates
+- [x] Build bootstrap wizard with preflight checks and `llm-d-infra` Helm install (API + basic UI)
+- [x] Add `InferenceObjective`/`InferenceModelRewrite` CRUD APIs; Routing page + validator endpoint
+- [~] Extend deploy/detail forms for P/D, parallelism, WVA/HPA/KEDA autoscaling (APIs present; UI coverage partial)
+- [~] Add EPP config get/put, batch resource create, admin vs model-owner RBAC templates (partial polish)
 
 ---
 
@@ -489,17 +515,23 @@ POST /api/clusters/{id}/namespaces/{ns}/validate
 
 ### Phase 3 Implementation Tasks
 
-- [ ] Add multi-cluster registration and `InferencePoolImport` read-only views
-- [ ] Integrate `llm-d-benchmark` Job launcher, log streaming, and results viewer
-- [ ] Build advanced EPP editor, YAML studio with dry-run, drift detection, wide-EP/multimodal presets
+- [x] Add multi-cluster registration APIs + Clusters page; pool-imports read endpoint
+- [x] Integrate benchmark Job launcher APIs + Benchmarks page (results viewer still basic)
+- [~] YAML studio + drift detection + wide-EP preset present; advanced EPP editor / multimodal / DRA still thin
 
 ---
 
 ## Implementation Sequence
 
+Phases 1–3 scaffolding and primary APIs are largely landed (see status table at
+top). Remaining work is mostly UI polish, advanced EPP editing, multimodal/DRA
+presets, and production OIDC hardening — not greenfield scaffolding.
+
+Original planned order (for historical context):
+
 ```mermaid
 gantt
-    title llm-d-gui Implementation Order
+    title llm-d-gui Implementation Order (original plan)
     dateFormat YYYY-MM-DD
     section Phase1
     ProjectScaffold           :p1a, 2026-01-01, 2w

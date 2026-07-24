@@ -1,9 +1,10 @@
 import { Link, Outlet, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../services/api';
+import { ClusterHealthBar } from './ClusterHealthBar';
 
 const nav = [
-  { to: '/', label: 'Overview' },
+  { to: '/topology', label: 'Topology' },
   { to: '/models', label: 'Models' },
   { to: '/deploy', label: 'Deploy' },
   { to: '/routing', label: 'Routing' },
@@ -46,6 +47,7 @@ export function Layout() {
         </div>
       </aside>
       <main className="flex-1 p-6 overflow-auto">
+        <ClusterHealthBar namespace={ns} config={config} />
         <Outlet context={{ namespace: ns, config }} />
       </main>
     </div>

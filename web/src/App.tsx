@@ -1,7 +1,6 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Layout } from './components/Layout';
-import { OverviewPage } from './pages/OverviewPage';
 import { ModelsPage } from './pages/ModelsPage';
 import { ModelDetailPage } from './pages/ModelDetailPage';
 import { DeployPage } from './pages/DeployPage';
@@ -11,6 +10,7 @@ import { ClustersPage } from './pages/ClustersPage';
 import { BenchmarksPage } from './pages/BenchmarksPage';
 import { PlaygroundPage } from './pages/PlaygroundPage';
 import { YAMLStudioPage } from './pages/YAMLStudioPage';
+import { TopologyPage } from './pages/TopologyPage';
 
 const queryClient = new QueryClient();
 
@@ -20,7 +20,8 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route element={<Layout />}>
-            <Route path="/" element={<OverviewPage />} />
+            <Route path="/" element={<Navigate to="/topology" replace />} />
+            <Route path="/topology" element={<TopologyPage />} />
             <Route path="/models" element={<ModelsPage />} />
             <Route path="/models/:name" element={<ModelDetailPage />} />
             <Route path="/deploy" element={<DeployPage />} />

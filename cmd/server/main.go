@@ -14,10 +14,12 @@ import (
 	"github.com/llm-d/llm-d-gui/internal/config"
 	"github.com/llm-d/llm-d-gui/internal/drift"
 	"github.com/llm-d/llm-d-gui/internal/fleet"
+	"github.com/llm-d/llm-d-gui/internal/grafana"
 	"github.com/llm-d/llm-d-gui/internal/helm"
 	"github.com/llm-d/llm-d-gui/internal/k8s"
 	"github.com/llm-d/llm-d-gui/internal/presets"
 	"github.com/llm-d/llm-d-gui/internal/prom"
+	"github.com/llm-d/llm-d-gui/internal/topology"
 	"github.com/llm-d/llm-d-gui/internal/watch"
 )
 
@@ -54,6 +56,8 @@ func main() {
 	benchRunner := benchmark.New(k8sClient)
 	driftDetector := drift.New(helmClient, presetEngine)
 	promClient := prom.New(cfg.PrometheusURL)
+	grafanaClient := grafana.New(cfg.GrafanaBaseURL, cfg.GrafanaUser, cfg.GrafanaPassword)
+	topoBuilder := topology.NewBuilder(k8sClient)
 
 	var staticFS http.FileSystem
 	if webDir := os.Getenv("WEB_DIST_DIR"); webDir != "" {
@@ -64,7 +68,7 @@ func main() {
 
 	server := api.New(
 		cfg, k8sClient, helmClient, presetEngine, authorizer, watchHub,
-		bootstrapSvc, fleetMgr, benchRunner, driftDetector, promClient, staticFS,
+		bootstrapSvc, fleetMgr, benchRunner, driftDetector, promClient, grafanaClient, topoBuilder, staticFS,
 	)
 
 	addr := ":" + cfg.Port

@@ -1,21 +1,30 @@
 # Building a Web Frontend for llm-d Cluster Management
 
+> **Historical document.** This feasibility study predates the implementation.
+> The project now lives in this repository. For current behavior, see
+> [README.md](../README.md) and [architecture.md](architecture.md). For the
+> phased plan and status, see [llm-d-gui-phased-architecture.md](llm-d-gui-phased-architecture.md).
+
 ## Summary
 
-Yes — building a web frontend on top of llm-d is very feasible, and there is a clear gap for one today. The `llm-d-gui` workspace is empty, so this would be a greenfield project, but llm-d's Kubernetes-native design gives you solid APIs to build on.
+Yes — building a web frontend on top of llm-d is very feasible, and there was a
+clear gap for one when this note was written. llm-d's Kubernetes-native design
+gives solid APIs to build on; **llm-d-gui** is the greenfield console that grew
+out of this analysis.
 
-## Current State: No Management UI, But Good Primitives
+## Ecosystem context (at time of writing)
 
-Today, llm-d is operated mainly through:
+At the time of this study, llm-d was operated mainly through:
 
 - **Helm charts** ([llm-d-deployer](https://github.com/llm-d/llm-d-deployer)) for the full stack
 - **Shell scripts and guides** ([quickstart](https://llm-d.ai/docs/getting-started/quickstart), well-lit paths)
 - **`kubectl`** for CRDs, deployments, and status
 - **Grafana dashboards** for observability (not lifecycle management)
 
-There is no first-party web UI for deploying or managing clusters. Monitoring exists; intuitive deployment and day-2 operations do not.
+There is no first-party web UI for deploying or managing clusters in upstream
+llm-d itself. Monitoring exists; intuitive deployment and day-2 operations do
+not — which is the gap **llm-d-gui** addresses.
 
-That is a strong signal that a GUI would add real value, especially for teams who are comfortable with Kubernetes concepts but not with llm-d's many YAML surfaces.
 
 ## What a GUI Could Manage
 

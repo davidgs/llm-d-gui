@@ -1,0 +1,13 @@
+# Optional PodMonitors — prefer ServiceMonitors in servicemonitors.yaml for the
+# Jetson cluster. Kept empty of active resources to avoid double-scraping.
+# Re-enable only if Services are missing and pods must be scraped directly.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: llm-d-observability-podmonitor-readme
+  labels:
+    app.kubernetes.io/part-of: llm-d-gui
+data:
+  README: |
+    vLLM and EPP are scraped via ServiceMonitors (servicemonitors.yaml).
+    PodMonitors were removed to avoid duplicate time series.

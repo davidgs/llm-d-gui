@@ -12,6 +12,8 @@ type Config struct {
 	DisableAuth       bool
 	UserIDHeader      string
 	GrafanaBaseURL    string
+	GrafanaUser       string
+	GrafanaPassword   string
 	GatewayEndpoint   string
 	PrometheusURL     string
 	InfraReleaseName  string
@@ -29,6 +31,8 @@ func Load() Config {
 		DisableAuth:       envOr("APP_DISABLE_AUTH", "true") == "true",
 		UserIDHeader:      envOr("USERID_HEADER", "X-Forwarded-User"),
 		GrafanaBaseURL:    envOr("GRAFANA_BASE_URL", ""),
+		GrafanaUser:       envOr("GRAFANA_USER", "admin"),
+		GrafanaPassword:   envOr("GRAFANA_PASSWORD", "admin"),
 		GatewayEndpoint:   envOr("GATEWAY_ENDPOINT", ""),
 		PrometheusURL:     envOr("PROMETHEUS_URL", ""),
 		InfraReleaseName:  envOr("INFRA_RELEASE_NAME", "llm-d-infra"),
