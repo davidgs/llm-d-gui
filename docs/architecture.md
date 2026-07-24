@@ -144,6 +144,10 @@ kubectl apply -k manifests/observability/
 make dev-backend   # Go API on :8080
 make dev-frontend  # Vite on :5173 (proxies /api; allow .local hosts)
 make build         # bin/llm-d-gui + web/dist
+make test          # Go + Vitest
+make check         # CI-parity local gate
 ```
+
+See [testing.md](testing.md) for coverage and GitHub Actions.
 
 Remote host workflow: [remote-host.md](remote-host.md).

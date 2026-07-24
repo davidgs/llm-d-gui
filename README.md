@@ -14,6 +14,7 @@ Living docs:
 |-----|---------|
 | [docs/architecture.md](docs/architecture.md) | Current components, UI routes, API surface |
 | [docs/observability.md](docs/observability.md) | Prometheus KPIs + Grafana deep links |
+| [docs/testing.md](docs/testing.md) | Unit tests + GitHub Actions CI |
 | [docs/remote-host.md](docs/remote-host.md) | `llm-d-host` development / deploy notes |
 | [docs/llm-d-gui-phased-architecture.md](docs/llm-d-gui-phased-architecture.md) | Phased plan + implementation status |
 | [docs/llm-d-gui-feasibility.md](docs/llm-d-gui-feasibility.md) | Original feasibility study (historical) |
@@ -35,8 +36,17 @@ Default UI home is **Topology** (`/topology`). Namespace is selected in the side
 ### Build
 
 ```bash
-make build   # Go binary → bin/llm-d-gui + web/dist
+make build
 ```
+
+### Test & CI
+
+```bash
+make test          # Go + frontend unit tests
+make check         # local CI parity (vet, tests, typecheck, build, kustomize)
+```
+
+GitHub Actions runs on pushes/PRs to `main`/`master` (Go, web, manifests, Docker build). See [docs/testing.md](docs/testing.md).
 
 ### Deploy to Kubernetes
 
