@@ -96,6 +96,7 @@ llm-d-gui/
   docs/
     architecture.md   # living current-state architecture
     observability.md
+    testing.md        # unit tests + GitHub Actions
     remote-host.md
     llm-d-gui-feasibility.md
     llm-d-gui-phased-architecture.md  # this plan

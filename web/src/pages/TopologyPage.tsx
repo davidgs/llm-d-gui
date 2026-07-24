@@ -4,6 +4,19 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, AppConfig, TopologyEdge, TopologyGraph, TopologyNode } from '../services/api';
 import { StatusBadge } from '../components/StatusBadge';
 import { ObservabilityPanel } from '../components/ObservabilityPanel';
+import {
+  COL_IDLE,
+  COL_MODEL,
+  COL_PLATFORM,
+  COL_ROUTER,
+  COL_SERVER,
+  UNDER_LINK_LABELS,
+  bezierPath,
+  linkEndpoints,
+  platformRank,
+  workloadDisplayRank,
+  type Pos,
+} from '../lib/fleetLayout';
 
 interface Ctx { namespace: string; config?: AppConfig }
 
@@ -32,8 +45,6 @@ interface HostCard {
   primaryRole: 'router' | 'model-server' | 'monitoring' | 'mixed' | 'idle';
 }
 
-interface Pos { x: number; y: number }
-
 interface CanvasCard {
   id: string;
   type: 'host' | 'pool' | 'model' | 'platform';
@@ -58,11 +69,6 @@ const HOST_H = 160;
 const POOL_H = 104;
 const MODEL_H = 120;
 const PLATFORM_H = 112;
-const COL_ROUTER = 40;
-const COL_SERVER = 360;
-const COL_MODEL = 700;
-const COL_PLATFORM = 1040;
-const COL_IDLE = 1380;
 
 const LAYOUT_STORAGE_PREFIX = 'llm-d-gui:fleet-layout:';
 
@@ -71,8 +77,6 @@ const MONITORING_ROLES = new Set([
   'prometheus', 'grafana', 'alertmanager', 'monitoring', 'operator',
 ]);
 const SERVER_ROLES = new Set(['model-server', 'prefill', 'decode']);
-/** Observability edges that should arc under the model column to reduce crossings. */
-const UNDER_LINK_LABELS = new Set(['scrapes', 'visualizes', 'notifies', 'manages']);
 
 function isMonitoringRole(role: string) {
   return MONITORING_ROLES.has(role);
@@ -82,26 +86,6 @@ function isServerRole(role: string) {
 }
 function isRouterRole(role: string) {
   return role.includes('router') || role === 'gateway';
-}
-
-function workloadDisplayRank(role: string): number {
-  if (isRouterRole(role)) return 0;
-  if (isServerRole(role)) return 1;
-  if (role === 'prometheus' || role === 'grafana') return 2;
-  if (isMonitoringRole(role)) return 3;
-  if (ACCESSORY_ROLES.has(role)) return 9;
-  return 5;
-}
-
-function platformRank(role?: string): number {
-  switch (role) {
-    case 'prometheus': return 0;
-    case 'grafana': return 1;
-    case 'alertmanager': return 2;
-    case 'operator': return 3;
-    case 'monitoring': return 4;
-    default: return 5;
-  }
 }
 
 function layoutStorageKey(namespace: string) {
@@ -357,41 +341,6 @@ function defaultLayout(cards: CanvasCard[]): Record<string, Pos> {
     }
   }
   return pos;
-}
-
-function linkEndpoints(src: CanvasCard, tgt: CanvasCard, sp: Pos, tp: Pos) {
-  const srcCx = sp.x + src.w / 2;
-  const tgtCx = tp.x + tgt.w / 2;
-  if (srcCx <= tgtCx) {
-    return {
-      x1: sp.x + src.w,
-      y1: sp.y + src.h / 2,
-      x2: tp.x,
-      y2: tp.y + tgt.h / 2,
-    };
-  }
-  return {
-    x1: sp.x,
-    y1: sp.y + src.h / 2,
-    x2: tp.x + tgt.w,
-    y2: tp.y + tgt.h / 2,
-  };
-}
-
-function bezierPath(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  style: 'forward' | 'under' = 'forward',
-) {
-  if (style === 'under') {
-    const base = Math.max(y1, y2) + 100;
-    return `M ${x1} ${y1} C ${x1} ${base}, ${x2} ${base}, ${x2} ${y2}`;
-  }
-  const dx = Math.max(60, Math.abs(x2 - x1) * 0.45);
-  const sign = x2 >= x1 ? 1 : -1;
-  return `M ${x1} ${y1} C ${x1 + sign * dx} ${y1}, ${x2 - sign * dx} ${y2}, ${x2} ${y2}`;
 }
 
 function buildCanvas(graph: TopologyGraph, namespace: string) {
