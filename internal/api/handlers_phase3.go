@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/llm-d/llm-d-gui/internal/benchmark"
 	"github.com/llm-d/llm-d-gui/internal/fleet"
@@ -94,6 +95,13 @@ func (s *Server) handleDrift(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
+	// Never SPA-fallback API routes — return JSON 404 instead of index.html.
+	if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
+		writeJSON(w, http.StatusNotFound, map[string]string{
+			"error": "api route not found: " + r.URL.Path,
+		})
+		return
+	}
 	if s.staticFS == nil {
 		http.NotFound(w, r)
 		return

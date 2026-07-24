@@ -220,7 +220,24 @@ func isManaged(rel *release.Release) bool {
 	}
 	if rel.Chart != nil && rel.Chart.Metadata != nil {
 		name := rel.Chart.Metadata.Name
-		return name == "llm-d-modelservice" || name == "llm-d-infra"
+		switch name {
+		case "llm-d-modelservice", "llm-d-infra", "llm-d", "llm-d-router", "inferencepool":
+			return true
+		}
+	}
+	// Include any release that looks llm-d related by name
+	n := rel.Name
+	if containsName(n, "llm-d") || containsName(n, "vllm") || containsName(n, "modelservice") {
+		return true
+	}
+	return false
+}
+
+func containsName(s, sub string) bool {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return true
+		}
 	}
 	return false
 }

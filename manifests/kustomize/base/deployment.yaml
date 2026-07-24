@@ -80,6 +80,11 @@ spec:
               value: /presets/v1
             - name: ALLOWED_NAMESPACES
               value: "llm-d,llm-d-gui"
+            # Optional: wire after installing llm-d observability stack
+            # - name: PROMETHEUS_URL
+            #   value: http://prometheus-operated.llm-d-monitoring.svc:9090
+            # - name: GRAFANA_BASE_URL
+            #   value: http://grafana.llm-d-monitoring.svc:3000
           volumeMounts:
             - name: presets
               mountPath: /presets

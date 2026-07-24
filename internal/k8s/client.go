@@ -107,7 +107,27 @@ func (c *Client) ListEvents(ctx context.Context, namespace, fieldSelector string
 }
 
 func (c *Client) GetPodLogs(ctx context.Context, namespace, pod, container string, tail int64) (string, error) {
-	opts := &corev1.PodLogOptions{Container: container, TailLines: &tail}
+	return c.GetPodLogsOpts(ctx, namespace, pod, container, tail, false)
+}
+
+func (c *Client) GetPodLogsOpts(ctx context.Context, namespace, pod, container string, tail int64, previous bool) (string, error) {
+	if container == "" {
+		p, err := c.Clientset.CoreV1().Pods(namespace).Get(ctx, pod, metav1.GetOptions{})
+		if err != nil {
+			return "", err
+		}
+		if len(p.Spec.Containers) > 0 {
+			container = p.Spec.Containers[0].Name
+			for _, ctr := range p.Spec.Containers {
+				n := strings.ToLower(ctr.Name)
+				if strings.Contains(n, "vllm") || strings.Contains(n, "model") || strings.Contains(n, "server") {
+					container = ctr.Name
+					break
+				}
+			}
+		}
+	}
+	opts := &corev1.PodLogOptions{Container: container, TailLines: &tail, Previous: previous}
 	req := c.Clientset.CoreV1().Pods(namespace).GetLogs(pod, opts)
 	stream, err := req.Stream(ctx)
 	if err != nil {

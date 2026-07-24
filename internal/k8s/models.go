@@ -34,6 +34,99 @@ type PodInfo struct {
 	Labels    map[string]string `json:"labels,omitempty"`
 }
 
+// DiscoverModelWorkloads finds vLLM / model-server Deployments that were not
+// necessarily installed by llm-d-gui (e.g. guide-based or helm installs).
+func (c *Client) DiscoverModelWorkloads(ctx context.Context, namespace string) ([]ModelSummary, error) {
+	deployments, err := c.ListDeploymentsByLabel(ctx, namespace, "")
+	if err != nil || deployments == nil {
+		return nil, err
+	}
+	var out []ModelSummary
+	for _, d := range deployments.Items {
+		name := d.Name
+		role := d.Labels["llm-d.ai/role"]
+		// Skip control-plane pieces
+		if role == "router" || role == "epp" || contains(name, "epp") || contains(name, "router") ||
+			contains(name, "redis") || contains(name, "grafana") || contains(name, "prometheus") ||
+			contains(name, "benchmark") {
+			continue
+		}
+		looksLikeModel := role == "model-server" || role == "decode" || role == "prefill" ||
+			contains(name, "vllm") || contains(name, "decode") ||
+			contains(name, "prefill") || contains(name, "model") ||
+			contains(name, "sglang") || labelHas(d.Labels, "llm-d.ai") ||
+			(labelHas(d.Labels, "app.kubernetes.io/component") &&
+				(d.Labels["app.kubernetes.io/component"] == "model-server" ||
+					d.Labels["app.kubernetes.io/component"] == "decode" ||
+					d.Labels["app.kubernetes.io/component"] == "prefill"))
+		if !looksLikeModel {
+			for _, ctr := range d.Spec.Template.Spec.Containers {
+				if contains(ctr.Name, "vllm") || contains(ctr.Image, "vllm") || contains(ctr.Image, "sglang") {
+					looksLikeModel = true
+					break
+				}
+			}
+		}
+		if !looksLikeModel {
+			continue
+		}
+		selector := LabelSelectorForRelease(name)
+		if d.Spec.Selector != nil && len(d.Spec.Selector.MatchLabels) > 0 {
+			parts := make([]string, 0, len(d.Spec.Selector.MatchLabels))
+			for k, v := range d.Spec.Selector.MatchLabels {
+				parts = append(parts, fmt.Sprintf("%s=%s", k, v))
+			}
+			if len(parts) > 0 {
+				selector = parts[0]
+				for i := 1; i < len(parts); i++ {
+					selector += "," + parts[i]
+				}
+			}
+		}
+		pods, _ := c.ListPodsByLabel(ctx, namespace, selector)
+		modelName := name
+		if m, ok := d.Labels["llm-d.ai/model"]; ok {
+			modelName = m
+		} else if m, ok := d.Labels["model"]; ok {
+			modelName = m
+		} else if pods != nil {
+			for _, p := range pods.Items {
+				if m, ok := p.Labels["llm-d.ai/model"]; ok {
+					modelName = m
+					break
+				}
+			}
+		}
+		out = append(out, ModelSummary{
+			Name:      name,
+			Namespace: namespace,
+			PresetID:  "discovered",
+			ModelName: modelName,
+			Status:    DeriveModelStatus(pods),
+			Replicas:  d.Status.Replicas,
+			Ready:     d.Status.ReadyReplicas,
+			UpdatedAt: d.CreationTimestamp.Time,
+			Labels:    d.Labels,
+		})
+	}
+	return out, nil
+}
+
+func labelHas(labels map[string]string, prefixOrKey string) bool {
+	if labels == nil {
+		return false
+	}
+	if _, ok := labels[prefixOrKey]; ok {
+		return true
+	}
+	for k := range labels {
+		if len(k) >= len(prefixOrKey) && k[:len(prefixOrKey)] == prefixOrKey {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Client) EnrichModel(ctx context.Context, namespace, name string, summary ModelSummary) (*ModelDetail, error) {
 	detail := &ModelDetail{Summary: summary}
 	selector := LabelSelectorForRelease(name)

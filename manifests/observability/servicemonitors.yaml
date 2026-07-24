@@ -1,0 +1,41 @@
+# Prefer PodMonitors when pods expose metrics ports directly.
+# Tuned for the Jetson llm-d cluster (vLLM + llm-d-router-epp).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: llm-d-vllm
+  labels:
+    app.kubernetes.io/part-of: llm-d-gui
+    llm-d.ai/component: metrics
+    release: llmd
+spec:
+  namespaceSelector:
+    matchNames:
+      - llm-d
+  selector:
+    matchLabels:
+      llm-d.ai/component: model-server
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: llm-d-epp
+  labels:
+    app.kubernetes.io/part-of: llm-d-gui
+    llm-d.ai/component: metrics
+    release: llmd
+spec:
+  namespaceSelector:
+    matchNames:
+      - llm-d
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: llm-d-router-epp
+  endpoints:
+    - port: http-metrics
+      path: /metrics
+      interval: 15s
