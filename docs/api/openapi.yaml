@@ -1,0 +1,776 @@
+openapi: 3.0.3
+info:
+  title: llm-d-gui HTTP API
+  version: 0.1.0
+  description: |
+    REST and SSE endpoints served by the Go backend (`cmd/server`).
+    Generated from `mux.HandleFunc` registrations and handler godoc.
+servers:
+  - url: http://localhost:8080
+    description: Local / lab GUI
+paths:
+  /api/bootstrap/install:
+    post:
+      summary: serves POST /api/bootstrap/install (async install).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/bootstrap/plan:
+    post:
+      summary: serves POST /api/bootstrap/plan.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/bootstrap/preflight:
+    post:
+      summary: serves POST /api/bootstrap/preflight.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/bootstrap/status:
+    get:
+      summary: serves GET /api/bootstrap/status.
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/clusters:
+    get:
+      summary: serves GET /api/clusters.
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+    post:
+      summary: serves POST /api/clusters.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/clusters/{id}/namespaces/{namespace}/pool-imports:
+    get:
+      summary: "serves GET /api/clusters/{id}/namespaces/{namespace}/pool-imports."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/config:
+    get:
+      summary: "serves GET /api/config (namespaces, gateway, observability URLs)."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/helm-values/files:
+    get:
+      summary: serves GET /api/helm-values/files.
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/benchmarks:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/benchmarks."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+    post:
+      summary: "serves POST /api/namespaces/{namespace}/benchmarks."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/benchmarks/{id}:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/benchmarks/{id}."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/epp/config:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/epp/config."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+    put:
+      summary: "serves PUT /api/namespaces/{namespace}/epp/config."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/health:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/health."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/hf-token:
+    put:
+      summary: "serves PUT /api/namespaces/{namespace}/hf-token."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/hf/access:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/hf/access?modelUri=."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/httproutes:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/httproutes."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/inference/models:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/inference/models (proxies /v1/models)."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/inference/test:
+    post:
+      summary: "serves POST /api/namespaces/{namespace}/inference/test (proxies chat/completions)."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/llm-d-resources:
+    post:
+      summary: "serves POST /api/namespaces/{namespace}/llm-d-resources."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/metrics:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/metrics."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/model-servers/{name}/model:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/model-servers/{name}/model."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+    put:
+      summary: "serves PUT /api/namespaces/{namespace}/model-servers/{name}/model."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/models:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/models."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+    post:
+      summary: "serves POST /api/namespaces/{namespace}/models (Helm install/upgrade)."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/models/{name}:
+    delete:
+      summary: "serves DELETE /api/namespaces/{namespace}/models/{name}."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/models/{name}."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/models/{name}/autoscaling:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/models/{name}/autoscaling."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+    put:
+      summary: "serves PUT /api/namespaces/{namespace}/models/{name}/autoscaling."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/models/{name}/drift:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/models/{name}/drift."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/models/{name}/events:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/models/{name}/events."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/models/{name}/pods/{pod}/logs:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/models/{name}/pods/{pod}/logs."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/objectives:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/objectives."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+    post:
+      summary: "serves POST /api/namespaces/{namespace}/objectives."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/objectives/{name}:
+    delete:
+      summary: "serves DELETE /api/namespaces/{namespace}/objectives/{name}."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+    put:
+      summary: "serves PUT /api/namespaces/{namespace}/objectives/{name}."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/pods/{pod}/logs:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/pods/{pod}/logs."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/pools:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/pools."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/pools/{name}:
+    put:
+      summary: "serves PUT /api/namespaces/{namespace}/pools/{name}."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/rewrites:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/rewrites."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+    post:
+      summary: "serves POST /api/namespaces/{namespace}/rewrites."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/rewrites/{name}:
+    delete:
+      summary: "serves DELETE /api/namespaces/{namespace}/rewrites/{name}."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+    put:
+      summary: "serves PUT /api/namespaces/{namespace}/rewrites/{name}."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/routing:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/routing."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/topology:
+    get:
+      summary: "serves GET /api/namespaces/{namespace}/topology."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/namespaces/{namespace}/validate:
+    post:
+      summary: "serves POST /api/namespaces/{namespace}/validate (port alignment checks)."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/presets:
+    get:
+      summary: serves GET /api/presets.
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/settings:
+    get:
+      summary: serves GET /api/settings.
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/settings/observability:
+    put:
+      summary: serves PUT /api/settings/observability.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/settings/observability/discover:
+    post:
+      summary: serves POST /api/settings/observability/discover.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/sse/namespaces/{namespace}/models:
+    get:
+      summary: "serves GET /api/sse/namespaces/{namespace}/models."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error
+  /api/sse/namespaces/{namespace}/models/{name}:
+    get:
+      summary: "serves GET /api/sse/namespaces/{namespace}/models/{name}."
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '403':
+          description: Forbidden
+        '500':
+          description: Server error

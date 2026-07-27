@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 
 	corev1 "k8s.io/api/core/v1"
@@ -8,11 +9,13 @@ import (
 
 	"github.com/llm-d/llm-d-gui/internal/bootstrap"
 	"github.com/llm-d/llm-d-gui/internal/helm"
+	"github.com/llm-d/llm-d-gui/internal/helmvalues"
 	"github.com/llm-d/llm-d-gui/internal/k8s"
 	"github.com/llm-d/llm-d-gui/internal/presets"
 	"github.com/llm-d/llm-d-gui/internal/validator"
 )
 
+// handleBootstrapPreflight serves POST /api/bootstrap/preflight.
 func (s *Server) handleBootstrapPreflight(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Namespace string `json:"namespace"`
@@ -29,6 +32,26 @@ func (s *Server) handleBootstrapPreflight(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, result)
 }
 
+// handleBootstrapPlan serves POST /api/bootstrap/plan.
+func (s *Server) handleBootstrapPlan(w http.ResponseWriter, r *http.Request) {
+	if err := s.auth.EnsureAuthorized(r.Context(), r, "create", "", "v1", "namespaces", "", ""); err != nil {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+		return
+	}
+	var req bootstrap.PlanRequest
+	if err := readJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	plan, err := s.bootstrap.Plan(r.Context(), req)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, plan)
+}
+
+// handleBootstrapInstall serves POST /api/bootstrap/install (async install).
 func (s *Server) handleBootstrapInstall(w http.ResponseWriter, r *http.Request) {
 	if err := s.auth.EnsureAuthorized(r.Context(), r, "create", "", "v1", "namespaces", "", ""); err != nil {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
@@ -48,16 +71,32 @@ func (s *Server) handleBootstrapInstall(w http.ResponseWriter, r *http.Request) 
 	if req.ReleaseName == "" {
 		req.ReleaseName = s.cfg.InfraReleaseName
 	}
-	go func() {
-		_ = s.bootstrap.Install(r.Context(), req)
-	}()
+	go func(req bootstrap.InstallRequest) {
+		_ = s.bootstrap.Install(context.Background(), req)
+	}(req)
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "installing"})
 }
 
+// handleBootstrapStatus serves GET /api/bootstrap/status.
 func (s *Server) handleBootstrapStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.bootstrap.Status())
 }
 
+// handleListHelmValuesFiles serves GET /api/helm-values/files.
+func (s *Server) handleListHelmValuesFiles(w http.ResponseWriter, r *http.Request) {
+	prefix := r.URL.Query().Get("prefix")
+	files, err := helmvalues.ListFiles(prefix)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if files == nil {
+		files = []helmvalues.FileInfo{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"files": files})
+}
+
+// handleListObjectives serves GET /api/namespaces/{namespace}/objectives.
 func (s *Server) handleListObjectives(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	gvk := s.k8s.Registry.RoutingGVK()
@@ -69,6 +108,7 @@ func (s *Server) handleListObjectives(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list.Items)
 }
 
+// handleCreateObjective serves POST /api/namespaces/{namespace}/objectives.
 func (s *Server) handleCreateObjective(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	var obj unstructured.Unstructured
@@ -85,6 +125,7 @@ func (s *Server) handleCreateObjective(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, created)
 }
 
+// handleUpdateObjective serves PUT /api/namespaces/{namespace}/objectives/{name}.
 func (s *Server) handleUpdateObjective(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	var obj unstructured.Unstructured
@@ -102,6 +143,7 @@ func (s *Server) handleUpdateObjective(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
+// handleDeleteObjective serves DELETE /api/namespaces/{namespace}/objectives/{name}.
 func (s *Server) handleDeleteObjective(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	gvk := s.k8s.Registry.RoutingGVK()
@@ -112,6 +154,7 @@ func (s *Server) handleDeleteObjective(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
+// handleListRewrites serves GET /api/namespaces/{namespace}/rewrites.
 func (s *Server) handleListRewrites(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	list, err := s.k8s.ListCustomResources(r.Context(), k8s.InferenceModelRewriteGVK, ns)
@@ -122,6 +165,7 @@ func (s *Server) handleListRewrites(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list.Items)
 }
 
+// handleCreateRewrite serves POST /api/namespaces/{namespace}/rewrites.
 func (s *Server) handleCreateRewrite(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	var body struct {
@@ -148,6 +192,7 @@ func (s *Server) handleCreateRewrite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, created)
 }
 
+// handleUpdateRewrite serves PUT /api/namespaces/{namespace}/rewrites/{name}.
 func (s *Server) handleUpdateRewrite(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	var obj unstructured.Unstructured
@@ -164,6 +209,7 @@ func (s *Server) handleUpdateRewrite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
+// handleDeleteRewrite serves DELETE /api/namespaces/{namespace}/rewrites/{name}.
 func (s *Server) handleDeleteRewrite(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	if err := s.k8s.DeleteCustomResource(r.Context(), k8s.InferenceModelRewriteGVK, ns, name); err != nil {
@@ -173,6 +219,7 @@ func (s *Server) handleDeleteRewrite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
+// handleListHTTPRoutes serves GET /api/namespaces/{namespace}/httproutes.
 func (s *Server) handleListHTTPRoutes(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	list, err := s.k8s.ListCustomResources(r.Context(), k8s.HTTPRouteGVK, ns)
@@ -183,6 +230,7 @@ func (s *Server) handleListHTTPRoutes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list.Items)
 }
 
+// handleUpdatePool serves PUT /api/namespaces/{namespace}/pools/{name}.
 func (s *Server) handleUpdatePool(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	var obj unstructured.Unstructured
@@ -199,6 +247,7 @@ func (s *Server) handleUpdatePool(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
+// handleGetAutoscaling serves GET /api/namespaces/{namespace}/models/{name}/autoscaling.
 func (s *Server) handleGetAutoscaling(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	values, err := s.helm.GetReleaseValues(r.Context(), ns, name)
@@ -220,6 +269,7 @@ func (s *Server) handleGetAutoscaling(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, autoscaling)
 }
 
+// handlePutAutoscaling serves PUT /api/namespaces/{namespace}/models/{name}/autoscaling.
 func (s *Server) handlePutAutoscaling(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	var spec presets.AutoscalingSpec
@@ -252,6 +302,7 @@ func (s *Server) handlePutAutoscaling(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, spec)
 }
 
+// handleGetEPPConfig serves GET /api/namespaces/{namespace}/epp/config.
 func (s *Server) handleGetEPPConfig(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	name := r.URL.Query().Get("name")
@@ -266,6 +317,7 @@ func (s *Server) handleGetEPPConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, cm)
 }
 
+// handlePutEPPConfig serves PUT /api/namespaces/{namespace}/epp/config.
 func (s *Server) handlePutEPPConfig(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	var cm corev1.ConfigMap
@@ -282,6 +334,7 @@ func (s *Server) handlePutEPPConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
+// handleBatchResources serves POST /api/namespaces/{namespace}/llm-d-resources.
 func (s *Server) handleBatchResources(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	var docs []unstructured.Unstructured
@@ -315,6 +368,7 @@ func (s *Server) handleBatchResources(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, created)
 }
 
+// handleValidate serves POST /api/namespaces/{namespace}/validate (port alignment checks).
 func (s *Server) handleValidate(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ServicePort    int  `json:"servicePort"`

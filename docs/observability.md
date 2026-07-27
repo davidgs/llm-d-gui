@@ -1,12 +1,13 @@
 # Observability (Prometheus + Grafana)
 
 llm-d-gui does **not** replace Grafana. It deep-links to llm-d dashboards and
-surfaces a small set of Prometheus KPIs (running / waiting / KV cache) in the
-Topology page and health header.
+surfaces curated Prometheus KPIs (running / waiting / KV cache) in the Topology
+page and health header.
 
-## Prerequisites
+## Recommended (enterprise)
 
-1. Install Prometheus + Grafana using the llm-d recipe (preferred):
+1. Install Prometheus + Grafana via **Platform Bootstrap** (observability step),
+   or the llm-d recipe:
 
 ```bash
 # From an llm-d checkout
@@ -14,42 +15,44 @@ Topology page and health header.
 ./guides/recipes/observability/load-llm-d-dashboards.sh
 ```
 
-Or any kube-prometheus / Prometheus Operator install that can scrape the
-`llm-d` namespace (on `llm-d-host` this is release `llmd` in `llm-d-monitoring`).
-
-2. Apply scrape targets for vLLM and the Endpoint Picker (EPP):
+2. Apply scrape targets:
 
 ```bash
 kubectl apply -k manifests/observability/
 ```
 
-Adjust label selectors in `podmonitors.yaml` / `servicemonitors.yaml` if your
-pods use different labels.
+3. Point the GUI at Prometheus / Grafana using **Settings** in the UI (day-2):
+   Discover from the monitoring namespace, then Save. That **live-applies** URLs
+   to the running process and writes ConfigMap `llm-d-gui-observability` in
+   `llm-d-gui` (also used by `scripts/start-gui.sh` on restart).
 
-3. Point llm-d-gui at Prometheus and Grafana:
+You can still set env vars instead:
 
 ```bash
-export PROMETHEUS_URL=http://prometheus-operated.llm-d-monitoring.svc:9090
-export GRAFANA_BASE_URL=http://grafana.llm-d-monitoring.svc:3000
-export GRAFANA_USER=admin          # optional; defaults to admin
-export GRAFANA_PASSWORD=admin      # optional; defaults to admin
-# or NodePort / Ingress URLs reachable from the GUI process
+# Service names are Helm-truncated (often …-stac-prometheus). Discover:
+kubectl -n llm-d-monitoring get svc | grep prometheus
+export PROMETHEUS_URL=http://<prometheus-cluster-ip>:9090
+export GRAFANA_BASE_URL=http://<grafana-host-or-ip>
+# Optional — only if Grafana basic auth is required for API discovery:
+# export GRAFANA_USER=...
+# export GRAFANA_PASSWORD=...   # set locally; do not commit
 ```
 
-`GRAFANA_USER` / `GRAFANA_PASSWORD` are used only for Grafana HTTP API calls
-(dashboard UID discovery). Browser deep links still open Grafana’s own login.
+On the lab host, `scripts/start-gui.sh` discovers Prometheus/Grafana URLs automatically.
+Set `GRAFANA_USER` / `GRAFANA_PASSWORD` in the environment or via **Settings** if needed.
 
-Restart the GUI after setting env vars. On `llm-d-host`, use
-`scripts/start-gui.sh` (see [remote-host.md](remote-host.md)).
+Or apply [manifests/kustomize/overlays/observability-wired](../manifests/kustomize/overlays/observability-wired/).
+
+`GRAFANA_USER` / `GRAFANA_PASSWORD` are only for Grafana HTTP API (dashboard UID
+discovery). Browser deep links use Grafana’s own login.
 
 ## What the UI shows
 
 | Surface | Content |
 |---------|---------|
-| Health header | Saturation badge from Prom KPIs; Grafana dashboard menu |
-| Topology | Namespace KPI strip + sparklines; per-host KPIs for selected model-server |
-| Config | Dashboard deep links (`/api/config`) |
-| Topology graph | Monitoring workloads + edges: scrapes, visualizes, notifies, manages |
+| Health header | Saturation badge; Grafana dashboard menu |
+| Topology | KPI strip + sparklines; per-host KPIs |
+| Topology graph | scrapes / visualizes / notifies / manages edges |
 
 ## Curated PromQL
 
@@ -57,46 +60,19 @@ Restart the GUI after setting env vars. On `llm-d-host`, use
 - `sum(vllm:num_requests_waiting{namespace="…"})`
 - `avg(vllm:kv_cache_usage_perc{namespace="…"})`
 
-Saturation:
+Saturation: **warning** waiting ≥ 1 or KV ≥ 85%; **critical** waiting ≥ 5 or KV ≥ 95%.
 
-- **warning** — waiting ≥ 1 or KV ≥ 85%
-- **critical** — waiting ≥ 5 or KV ≥ 95%
+## Lab appendix (NodePorts)
 
-## Topology monitoring edges
+On the Jetson/`llm-d-host` reference lab only:
 
-When Prometheus / Grafana / Alertmanager / operator workloads are discovered in
-related namespaces, the topology builder adds:
+| Service | URL |
+|---------|-----|
+| Grafana | http://llm-d-host.local:30776 |
+| Prometheus | http://llm-d-host.local:31434 |
 
-| Edge | From → To |
-|------|-----------|
-| `scrapes` | Prometheus → model-server / EPP pods, kube-state-metrics, Alertmanager |
-| `visualizes` | Grafana → Prometheus |
-| `notifies` | Prometheus → Alertmanager |
-| `manages` | kube-prometheus operator → Prometheus, Grafana, Alertmanager |
+See [remote-host.md](remote-host.md). Prefer ClusterIP in real clusters.
 
-These describe the observability stack, not the inference request path.
+## Out of scope
 
-## Verify scrape
-
-Service names vary by install. Examples:
-
-```bash
-# Generic operator install
-kubectl -n llm-d-monitoring port-forward svc/prometheus-operated 9090:9090
-
-# llm-d-host (kube-prometheus-stack release llmd)
-kubectl -n llm-d-monitoring port-forward svc/llmd-kube-prometheus-stack-prometheus 9090:9090
-
-# open http://localhost:9090/targets — vLLM / EPP should be UP
-curl -s 'http://localhost:9090/api/v1/query?query=vllm:num_requests_running' | jq .
-```
-
-On some clusters EPP `/metrics` returns **401 Unauthorized**; vLLM scrapes alone
-are enough for the curated KPIs above.
-
-## Out of scope (for now)
-
-- Embedding full Grafana iframes
-- Distributed tracing UI
-- Alertmanager management UI
-- P/D coordinator panels (link only; useful once P/D is deployed)
+- Grafana iframes, tracing UI, Alertmanager management UI

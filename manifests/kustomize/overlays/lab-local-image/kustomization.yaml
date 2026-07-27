@@ -1,0 +1,23 @@
+# Lab overlay: use a locally built image (skip GHCR pull).
+# Build + import first, then:
+#   kubectl apply -k manifests/kustomize/overlays/lab-local-image/
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: llm-d-gui
+resources:
+  - ../../base
+images:
+  - name: ghcr.io/davidgs/llm-d-gui
+    newName: llm-d-gui
+    newTag: local
+patches:
+  - target:
+      kind: Deployment
+      name: llm-d-gui
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: "true"

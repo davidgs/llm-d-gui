@@ -77,13 +77,18 @@ jobs:
           sudo mv kubectl /usr/local/bin/kubectl
 
       - name: Kustomize build (app)
-        run: kubectl kustomize manifests/kustomize/base >/dev/null
+        run: |
+          kubectl kustomize manifests/kustomize/base >/dev/null
+          kubectl kustomize manifests/kustomize/overlays/lab-local-image >/dev/null
+          kubectl kustomize manifests/kustomize/overlays/observability-wired >/dev/null
+          kubectl kustomize manifests/kustomize/overlays/ingress >/dev/null
 
       - name: Kustomize build (observability)
         run: kubectl kustomize manifests/observability >/dev/null
 
-      - name: Preset bundles present
+      - name: Bootstrap versions + presets
         run: |
+          test -f bootstrap/versions.yaml
           test -f presets/v1/versions.yaml
           for p in optimized-baseline-nvidia standalone-gpu pd-disaggregation-nvidia cpu-sim wide-ep-lws; do
             test -f "presets/v1/$p/values.yaml"

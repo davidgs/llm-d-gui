@@ -1,5 +1,5 @@
-# Optional PodMonitors — prefer ServiceMonitors in servicemonitors.yaml for the
-# Jetson cluster. Kept empty of active resources to avoid double-scraping.
+# Optional PodMonitors — prefer ServiceMonitors in servicemonitors.yaml.
+# Kept empty of active scrape resources to avoid double-scraping.
 # Re-enable only if Services are missing and pods must be scraped directly.
 apiVersion: v1
 kind: ConfigMap

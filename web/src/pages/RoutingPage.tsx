@@ -1,9 +1,15 @@
+/**
+ * Read-only overview of routing CRs: InferencePools, objectives, rewrites, and HTTPRoutes.
+ */
 import { useOutletContext } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../services/api';
 
 interface Ctx { namespace: string }
 
+/**
+ * Read-only overview of routing CRs: InferencePools, objectives, rewrites, and HTTPRoutes.
+ */
 export function RoutingPage() {
   const { namespace } = useOutletContext<Ctx>();
   const { data: objectives } = useQuery({ queryKey: ['objectives', namespace], queryFn: () => api.listObjectives(namespace) });

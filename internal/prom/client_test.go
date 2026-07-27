@@ -85,3 +85,18 @@ func TestNamespaceMetricsOK(t *testing.T) {
 		t.Fatalf("running=%v", out.RequestsRunning)
 	}
 }
+
+func TestConfigureLive(t *testing.T) {
+	c := New("")
+	if c.Enabled() {
+		t.Fatal("expected disabled")
+	}
+	c.Configure("http://prom.example:9090")
+	if !c.Enabled() || c.BaseURL() != "http://prom.example:9090" {
+		t.Fatalf("got enabled=%v url=%q", c.Enabled(), c.BaseURL())
+	}
+	c.Configure("")
+	if c.Enabled() {
+		t.Fatal("expected disabled after empty configure")
+	}
+}

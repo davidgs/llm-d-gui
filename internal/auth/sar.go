@@ -1,3 +1,4 @@
+// Package auth performs Kubernetes SubjectAccessReview checks for HTTP handlers.
 package auth
 
 import (
@@ -10,12 +11,14 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
+// Authorizer validates API requests against the Kubernetes API using SubjectAccessReview.
 type Authorizer struct {
 	clientset   kubernetes.Interface
 	disableAuth bool
 	userHeader  string
 }
 
+// New builds an Authorizer. When disableAuth is true, all authorization checks succeed.
 func New(clientset kubernetes.Interface, disableAuth bool, userHeader string) *Authorizer {
 	return &Authorizer{
 		clientset:   clientset,
@@ -24,6 +27,7 @@ func New(clientset kubernetes.Interface, disableAuth bool, userHeader string) *A
 	}
 }
 
+// Username returns the caller identity from the configured HTTP header, or the GUI service account.
 func (a *Authorizer) Username(r *http.Request) string {
 	if u := r.Header.Get(a.userHeader); u != "" {
 		return u
@@ -31,6 +35,7 @@ func (a *Authorizer) Username(r *http.Request) string {
 	return "system:serviceaccount:llm-d-gui:llm-d-gui"
 }
 
+// EnsureAuthorized verifies the request user may perform verb on the named API resource.
 func (a *Authorizer) EnsureAuthorized(ctx context.Context, r *http.Request, verb, group, version, resource, namespace, name string) error {
 	if a.disableAuth {
 		return nil
@@ -59,6 +64,7 @@ func (a *Authorizer) EnsureAuthorized(ctx context.Context, r *http.Request, verb
 	return nil
 }
 
+// Middleware wraps an http.Handler with a namespace-scoped SAR for the given API resource.
 func (a *Authorizer) Middleware(verb, group, version, resource string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

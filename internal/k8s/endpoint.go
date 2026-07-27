@@ -55,11 +55,7 @@ func (c *Client) DiscoverInferenceEndpoint(ctx context.Context, namespace string
 				host = ing.Hostname
 			}
 			if host != "" {
-				port := best.port.Port
-				if best.port.NodePort > 0 && best.svc.Spec.Type == corev1.ServiceTypeNodePort {
-					port = best.port.NodePort
-				}
-				return fmt.Sprintf("http://%s:%d", host, port), nil
+				return fmt.Sprintf("http://%s:%d", host, best.port.Port), nil
 			}
 		}
 		fallthrough
@@ -73,7 +69,11 @@ func (c *Client) DiscoverInferenceEndpoint(ctx context.Context, namespace string
 		}
 	}
 
-	// In-cluster / ClusterIP DNS — works when the GUI runs as a pod.
+	// Prefer numeric ClusterIP over *.svc DNS so out-of-cluster GUIs (lab host)
+	// can reach the Service without cluster DNS.
+	if ip := best.svc.Spec.ClusterIP; ip != "" && ip != "None" {
+		return fmt.Sprintf("http://%s:%d", ip, best.port.Port), nil
+	}
 	return fmt.Sprintf("http://%s.%s.svc:%d", best.svc.Name, namespace, best.port.Port), nil
 }
 
@@ -156,4 +156,94 @@ func nodeInternalIP(n corev1.Node) string {
 		}
 	}
 	return ""
+}
+
+// DiscoverObservabilityURLs finds Prometheus and Grafana HTTP base URLs in the
+// monitoring namespace. Helm truncates Service names (e.g. …-stac-prometheus), so
+// we match by labels / name patterns instead of a fixed DNS name.
+func (c *Client) DiscoverObservabilityURLs(ctx context.Context, namespace string) (promURL, grafanaURL string, err error) {
+	svcs, err := c.Clientset.CoreV1().Services(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return "", "", err
+	}
+
+	var promSvc, grafSvc *corev1.Service
+	for i := range svcs.Items {
+		svc := &svcs.Items[i]
+		name := strings.ToLower(svc.Name)
+		labels := svc.Labels
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		ip := svc.Spec.ClusterIP
+		if ip == "" || ip == "None" {
+			continue
+		}
+		if promSvc == nil {
+			if labels["app.kubernetes.io/name"] == "prometheus" ||
+				(strings.Contains(name, "prometheus") &&
+					!strings.Contains(name, "operated") &&
+					!strings.Contains(name, "operator") &&
+					!strings.Contains(name, "node-exporter") &&
+					!strings.Contains(name, "alertmanager")) {
+				if serviceHasPort(svc, 9090) || portNamed(svc, "http-web") {
+					promSvc = svc
+				}
+			}
+		}
+		if grafSvc == nil {
+			if labels["app.kubernetes.io/name"] == "grafana" || strings.HasSuffix(name, "-grafana") || name == "grafana" {
+				grafSvc = svc
+			}
+		}
+	}
+	if promSvc == nil {
+		return "", "", fmt.Errorf("no Prometheus Service found in %s", namespace)
+	}
+	promPort := pickServicePort(promSvc, 9090, "http-web")
+	// Numeric ClusterIP works for both in-cluster pods and lab host GUIs.
+	promURL = fmt.Sprintf("http://%s:%d", promSvc.Spec.ClusterIP, promPort)
+
+	if grafSvc != nil {
+		grafPort := pickServicePort(grafSvc, 80, "http-web")
+		grafanaURL = fmt.Sprintf("http://%s:%d", grafSvc.Spec.ClusterIP, grafPort)
+	} else {
+		grafanaURL = ""
+	}
+	return promURL, grafanaURL, nil
+}
+
+func serviceHasPort(svc *corev1.Service, port int32) bool {
+	for _, p := range svc.Spec.Ports {
+		if p.Port == port {
+			return true
+		}
+	}
+	return false
+}
+
+func portNamed(svc *corev1.Service, name string) bool {
+	for _, p := range svc.Spec.Ports {
+		if p.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func pickServicePort(svc *corev1.Service, prefer int32, preferName string) int32 {
+	for _, p := range svc.Spec.Ports {
+		if p.Name == preferName {
+			return p.Port
+		}
+	}
+	for _, p := range svc.Spec.Ports {
+		if p.Port == prefer {
+			return p.Port
+		}
+	}
+	if len(svc.Spec.Ports) > 0 {
+		return svc.Spec.Ports[0].Port
+	}
+	return prefer
 }

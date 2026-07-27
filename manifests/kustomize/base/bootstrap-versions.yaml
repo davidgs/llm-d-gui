@@ -1,0 +1,36 @@
+# Pinned versions for Platform Bootstrap
+# Do not use floating "latest" in production installs.
+
+gateway_api_version: "v1.2.1"
+gateway_api_url: "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.2.1/standard-install.yaml"
+
+# GAIE / Inference Extension CRDs (Gateway API Inference Extension)
+gaie_version: "v0.3.0"
+gaie_url: "https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/download/v0.3.0/manifests.yaml"
+
+nvidia_device_plugin_chart_repo: "https://nvidia.github.io/k8s-device-plugin"
+nvidia_device_plugin_chart: "nvidia-device-plugin"
+nvidia_device_plugin_version: "0.17.0"
+nvidia_device_plugin_namespace: "nvidia-device-plugin"
+
+kube_prometheus_chart_repo: "https://prometheus-community.github.io/helm-charts"
+kube_prometheus_chart: "kube-prometheus-stack"
+kube_prometheus_version: "65.1.0"
+kube_prometheus_release: "llm-d"
+kube_prometheus_namespace: "llm-d-monitoring"
+
+# llm-d platform chart (OCI). Override via Bootstrap install request if needed.
+llm_d_infra_chart_repo: "oci://ghcr.io/llm-d/charts"
+llm_d_infra_chart: "llm-d-router-standalone"
+llm_d_infra_version: "v0.9.0"
+
+hf_secret_name: "llm-d-hf-token"
+status_configmap: "llm-d-gui-bootstrap-status"
+
+# Lab / edge model servers created by Bootstrap step "model-servers"
+# (one Deployment per node labeled llm-d.ai/role=model-server or accelerator=nvidia-jetson).
+default_model_uri: "Qwen/Qwen3-0.6B"
+default_model_image: "ghcr.io/nvidia-ai-iot/vllm:latest-jetson-orin"
+model_server_guide_label: "jetson-cluster"
+model_gpu_memory_utilization: "0.45"
+model_max_model_len: "1024"

@@ -27,3 +27,18 @@ func TestDashboardLinksFallbacks(t *testing.T) {
 		t.Fatalf("missing namespace var: %q", vllm)
 	}
 }
+
+func TestConfigureLive(t *testing.T) {
+	c := New("", "admin", "admin")
+	if c.Enabled() {
+		t.Fatal("expected disabled")
+	}
+	c.Configure("http://grafana.local", "viewer", "secret")
+	if !c.Enabled() || c.BaseURL() != "http://grafana.local" || c.User() != "viewer" {
+		t.Fatalf("configure: url=%q user=%q", c.BaseURL(), c.User())
+	}
+	c.Configure("http://grafana.local", "", "")
+	if c.User() != "viewer" {
+		t.Fatalf("empty user should keep previous, got %q", c.User())
+	}
+}

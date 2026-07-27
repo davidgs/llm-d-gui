@@ -1,3 +1,4 @@
+// Package presets loads deployment presets and renders merged Helm values for model installs.
 package presets
 
 import (
@@ -7,9 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/llm-d/llm-d-gui/internal/helmvalues"
 	"sigs.k8s.io/yaml"
 )
 
+// Manifest describes a well-lit deployment preset shown in the GUI catalog.
 type Manifest struct {
 	ID              string   `json:"id"`
 	Label           string   `json:"label"`
@@ -17,11 +20,13 @@ type Manifest struct {
 	WellLitPath     string   `json:"wellLitPath"`
 	Accelerator     string   `json:"accelerator"`
 	RequiresGPU     bool     `json:"requiresGpu"`
+	RequiresLWS     bool     `json:"requiresLws"`
 	SupportsPD      bool     `json:"supportsPd"`
 	RequiredSecrets []string `json:"requiredSecrets"`
 	DefaultModel    string   `json:"defaultModel"`
 }
 
+// DeployRequest is the API payload for rendering or installing a preset-backed release.
 type DeployRequest struct {
 	PresetID       string `json:"presetId"`
 	ReleaseName    string `json:"releaseName"`
@@ -40,8 +45,11 @@ type DeployRequest struct {
 	Multinode         bool              `json:"multinode,omitempty"`
 	Autoscaling       *AutoscalingSpec  `json:"autoscaling,omitempty"`
 	Overrides         map[string]any    `json:"overrides,omitempty"`
+	ValuesPath        string            `json:"valuesPath,omitempty"`
+	ValuesYAML        string            `json:"valuesYaml,omitempty"`
 }
 
+// AutoscalingSpec configures decode autoscaling and optional workload-variant autoscaler knobs.
 type AutoscalingSpec struct {
 	Enabled   bool   `json:"enabled"`
 	MinReplicas int  `json:"minReplicas"`
@@ -51,23 +59,27 @@ type AutoscalingSpec struct {
 	WVA       *WVASpec `json:"wva,omitempty"`
 }
 
+// WVASpec holds workload-variant autoscaler latency targets when autoscaling uses WVA.
 type WVASpec struct {
 	Enabled bool    `json:"enabled"`
 	TTFT    float64 `json:"ttft"`
 	TPOT    float64 `json:"tpot"`
 }
 
+// Engine indexes preset bundles under a directory and merges them with deploy requests.
 type Engine struct {
 	dir      string
 	versions map[string]string
 	presets  map[string]*PresetBundle
 }
 
+// PresetBundle pairs a preset manifest with its default Helm values YAML.
 type PresetBundle struct {
 	Manifest Manifest
 	Values   map[string]any
 }
 
+// NewEngine loads preset subdirectories and optional versions.yaml from dir.
 func NewEngine(dir string) (*Engine, error) {
 	e := &Engine{dir: dir, presets: map[string]*PresetBundle{}}
 	versionsPath := filepath.Join(dir, "versions.yaml")
@@ -111,6 +123,7 @@ func loadBundle(dir string) (*PresetBundle, error) {
 	return &PresetBundle{Manifest: manifest, Values: values}, nil
 }
 
+// List returns all preset manifests in arbitrary order.
 func (e *Engine) List() []Manifest {
 	var list []Manifest
 	for _, b := range e.presets {
@@ -119,6 +132,7 @@ func (e *Engine) List() []Manifest {
 	return list
 }
 
+// Get returns the preset bundle for id, or an error if the preset is unknown.
 func (e *Engine) Get(id string) (*PresetBundle, error) {
 	b, ok := e.presets[id]
 	if !ok {
@@ -127,6 +141,7 @@ func (e *Engine) Get(id string) (*PresetBundle, error) {
 	return b, nil
 }
 
+// RenderValues applies req to the preset defaults, merges values files and overrides, and returns Helm values.
 func (e *Engine) RenderValues(req DeployRequest) (map[string]any, error) {
 	bundle, err := e.Get(req.PresetID)
 	if err != nil {
@@ -166,12 +181,29 @@ func (e *Engine) RenderValues(req DeployRequest) (map[string]any, error) {
 		setNested(values, []string{"decode", "autoscaling", "minReplicas"}, req.Autoscaling.MinReplicas)
 		setNested(values, []string{"decode", "autoscaling", "maxReplicas"}, req.Autoscaling.MaxReplicas)
 	}
-	for k, v := range req.Overrides {
-		values[k] = v
+
+	var paths []string
+	if strings.TrimSpace(req.ValuesPath) != "" {
+		paths = append(paths, req.ValuesPath)
 	}
-	return values, nil
+	merged, err := helmvalues.Resolve(values, paths, req.ValuesYAML)
+	if err != nil {
+		return nil, err
+	}
+	// Overrides remain a final escape hatch for API clients.
+	for k, v := range req.Overrides {
+		if child, ok := v.(map[string]any); ok {
+			if existing, ok := merged[k].(map[string]any); ok {
+				merged[k] = helmvalues.DeepMerge(existing, child)
+				continue
+			}
+		}
+		merged[k] = v
+	}
+	return merged, nil
 }
 
+// ChartVersion returns the pinned llm-d-modelservice chart version from versions.yaml, if any.
 func (e *Engine) ChartVersion() string {
 	if v, ok := e.versions["llm-d-modelservice"]; ok {
 		return v
@@ -179,6 +211,7 @@ func (e *Engine) ChartVersion() string {
 	return ""
 }
 
+// InfraChartVersion returns the pinned llm-d-infra chart version from versions.yaml, if any.
 func (e *Engine) InfraChartVersion() string {
 	if v, ok := e.versions["llm-d-infra"]; ok {
 		return v
@@ -210,6 +243,7 @@ func deepCopy(src map[string]any) map[string]any {
 	return dst
 }
 
+// ValidateDeploy checks required fields and HuggingFace auth rules on a deploy request.
 func ValidateDeploy(req DeployRequest) error {
 	if req.PresetID == "" {
 		return fmt.Errorf("presetId is required")

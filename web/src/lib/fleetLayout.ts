@@ -1,15 +1,38 @@
-/** Pure helpers for fleet-map layout — kept separate for unit testing. */
+/**
+ * Pure helpers for the Topology fleet-map layout.
+ *
+ * Column constants, ranking, edge geometry, and localStorage keys are kept here
+ * so unit tests can exercise layout math without React.
+ *
+ * @module fleetLayout
+ */
 
+/** Canvas position of a card's top-left corner, in pixels. */
 export type Pos = { x: number; y: number };
 
+/** X offset for the router / gateway column. */
 export const COL_ROUTER = 40;
+/** X offset for model-server host cards. */
 export const COL_SERVER = 360;
+/** X offset for model / workload cards. */
 export const COL_MODEL = 700;
+/** X offset for platform / observability stack cards. */
 export const COL_PLATFORM = 1040;
+/** X offset for idle or unclassified host cards. */
 export const COL_IDLE = 1380;
 
+/**
+ * Edge types drawn as under-arc Bezier paths (observability relationships)
+ * rather than forward horizontal curves.
+ */
 export const UNDER_LINK_LABELS = new Set(['scrapes', 'visualizes', 'notifies', 'manages']);
 
+/**
+ * Vertical sort rank for platform / monitoring roles (lower sorts higher).
+ *
+ * @param role - Workload or pod role label from topology metadata
+ * @returns Sort key in `[0, 5]`
+ */
 export function platformRank(role?: string): number {
   switch (role) {
     case 'prometheus': return 0;
@@ -21,6 +44,12 @@ export function platformRank(role?: string): number {
   }
 }
 
+/**
+ * Vertical sort rank for mixed workload stacks on a host card.
+ *
+ * @param role - Workload role (`router`, `model-server`, `prometheus`, …)
+ * @returns Sort key; higher values sink toward the bottom of the card stack
+ */
 export function workloadDisplayRank(role: string): number {
   if (role.includes('router') || role === 'gateway') return 0;
   if (role === 'model-server' || role === 'prefill' || role === 'decode') return 1;
@@ -30,6 +59,16 @@ export function workloadDisplayRank(role: string): number {
   return 5;
 }
 
+/**
+ * Computes edge endpoints on the facing sides of two cards so links leave
+ * the nearer vertical edge of each box.
+ *
+ * @param src - Source card width/height
+ * @param tgt - Target card width/height
+ * @param sp - Source card top-left position
+ * @param tp - Target card top-left position
+ * @returns Pixel coordinates for the start (`x1`,`y1`) and end (`x2`,`y2`) of the path
+ */
 export function linkEndpoints(
   src: { w: number; h: number },
   tgt: { w: number; h: number },
@@ -54,6 +93,16 @@ export function linkEndpoints(
   };
 }
 
+/**
+ * Builds an SVG cubic Bezier `d` attribute between two points.
+ *
+ * @param x1 - Start X
+ * @param y1 - Start Y
+ * @param x2 - End X
+ * @param y2 - End Y
+ * @param style - `forward` for horizontal S-curves; `under` for arcs below both cards
+ * @returns SVG path data string
+ */
 export function bezierPath(
   x1: number,
   y1: number,
@@ -70,6 +119,12 @@ export function bezierPath(
   return `M ${x1} ${y1} C ${x1 + sign * dx} ${y1}, ${x2 - sign * dx} ${y2}, ${x2} ${y2}`;
 }
 
+/**
+ * localStorage key for persisted per-namespace fleet-map card positions.
+ *
+ * @param namespace - Kubernetes / GUI namespace selector
+ * @returns Storage key string
+ */
 export function layoutStorageKey(namespace: string) {
   return `llm-d-gui:fleet-layout:${namespace}`;
 }

@@ -13,29 +13,60 @@ rules:
     resources: ["subjectaccessreviews"]
     verbs: ["create"]
   - apiGroups: [""]
-    resources: ["namespaces", "pods", "pods/log", "events", "configmaps", "secrets"]
+    resources: ["namespaces", "nodes", "persistentvolumes"]
     verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events", "configmaps", "secrets", "services", "serviceaccounts"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["apps"]
-    resources: ["deployments", "deployments/status"]
+    resources: ["deployments", "deployments/status", "statefulsets", "daemonsets", "replicasets"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["batch"]
     resources: ["jobs", "jobs/status"]
     verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Helm release storage
+  - apiGroups: [""]
+    resources: ["secrets", "configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings", "clusterroles", "clusterrolebindings"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
   - apiGroups: ["gateway.networking.k8s.io"]
-    resources: ["gateways", "httproutes"]
+    resources: ["gateways", "httproutes", "gatewayclasses", "referencegrants"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["inference.networking.k8s.io"]
     resources: ["inferencepools", "inferenceobjectives"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["inference.networking.x-k8s.io"]
     resources: ["inferencemodels", "inferencepoolimports"]
-    verbs: ["get", "list", "watch"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["llm-d.ai"]
     resources: ["inferencemodelrewrites"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["leaderworkerset.x-k8s.io"]
+    resources: ["leaderworkersets"]
+    verbs: ["get", "list", "watch"]
   - apiGroups: ["storage.k8s.io"]
     resources: ["storageclasses"]
     verbs: ["get", "list"]
+  - apiGroups: ["monitoring.coreos.com"]
+    resources: ["servicemonitors", "podmonitors", "prometheuses", "alertmanagers"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -70,24 +101,26 @@ spec:
       serviceAccountName: llm-d-gui
       containers:
         - name: llm-d-gui
-          image: ghcr.io/llm-d/llm-d-gui:latest
+          image: ghcr.io/davidgs/llm-d-gui:latest
           ports:
             - containerPort: 8080
           env:
             - name: APP_DISABLE_AUTH
               value: "false"
             - name: PRESETS_DIR
-              value: /presets/v1
+              value: /app/presets/v1
+            - name: WEB_DIST_DIR
+              value: /app/web/dist
+            - name: BOOTSTRAP_STATUS_NAMESPACE
+              value: llm-d-gui
+            - name: BOOTSTRAP_VERSIONS_FILE
+              value: /bootstrap/versions.yaml
             - name: ALLOWED_NAMESPACES
-              value: "llm-d,llm-d-gui"
-            # Optional: wire after installing llm-d observability stack
-            # - name: PROMETHEUS_URL
-            #   value: http://prometheus-operated.llm-d-monitoring.svc:9090
-            # - name: GRAFANA_BASE_URL
-            #   value: http://grafana.llm-d-monitoring.svc:3000
+              value: "llm-d,llm-d-gui,llm-d-monitoring"
           volumeMounts:
-            - name: presets
-              mountPath: /presets
+            - name: bootstrap
+              mountPath: /bootstrap
+              readOnly: true
           resources:
             requests:
               cpu: 100m
@@ -96,9 +129,9 @@ spec:
               cpu: 500m
               memory: 512Mi
       volumes:
-        - name: presets
+        - name: bootstrap
           configMap:
-            name: llm-d-gui-presets
+            name: llm-d-gui-bootstrap-versions
 ---
 apiVersion: v1
 kind: Service

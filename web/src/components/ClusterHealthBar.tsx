@@ -1,15 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
+/**
+ * Cluster health header with status popover, Settings callouts, and observability panel.
+ */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api, AppConfig, HealthReport } from '../services/api';
 import { StatusBadge } from './StatusBadge';
 import { ObservabilityPanel } from './ObservabilityPanel';
 
-interface Props {
+/** Props for {@link ClusterHealthBar}. */
+export interface ClusterHealthBarProps {
+  /** Target Kubernetes namespace for health checks. */
   namespace: string;
+  /** GUI process config (observability flags, namespaces list). */
   config?: AppConfig;
 }
 
-export function ClusterHealthBar({ namespace, config }: Props) {
+/**
+ * Header strip showing cluster health, configuration callouts, and observability KPIs.
+ */
+export function ClusterHealthBar({ namespace, config }: ClusterHealthBarProps) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<number>();
@@ -19,6 +29,26 @@ export function ClusterHealthBar({ namespace, config }: Props) {
     queryFn: () => api.getHealth(namespace),
     refetchInterval: 10000,
   });
+
+  const callouts = useMemo(() => {
+    const items: { key: string; text: string }[] = [];
+    const obsOff =
+      !config?.prometheusEnabled && !config?.grafanaBaseUrl && !config?.observabilityEnabled;
+    if (obsOff) {
+      items.push({
+        key: 'obs',
+        text: 'Prometheus / Grafana not configured for this GUI process.',
+      });
+    }
+    const hf = health?.components?.find((c) => /hf token/i.test(c.name));
+    if (hf && (hf.status === 'warning' || hf.status === 'error' || hf.status === 'missing')) {
+      items.push({
+        key: 'hf',
+        text: hf.message || 'Hugging Face token secret is missing.',
+      });
+    }
+    return items;
+  }, [config, health]);
 
   useEffect(() => {
     if (!open) return;
@@ -119,6 +149,20 @@ export function ClusterHealthBar({ namespace, config }: Props) {
           {isFetching ? 'Refreshing…' : 'Refresh health'}
         </button>
       </div>
+
+      {callouts.length > 0 && (
+        <div className="rounded-lg border border-amber-900/60 bg-amber-950/40 px-3 py-2 text-xs text-amber-200/90 space-y-1">
+          {callouts.map((c) => (
+            <div key={c.key}>{c.text}</div>
+          ))}
+          <div>
+            <Link className="text-blue-400 underline" to={`/settings?ns=${namespace}`}>
+              Open Settings
+            </Link>{' '}
+            to add an HF token or wire Prometheus / Grafana (live apply).
+          </div>
+        </div>
+      )}
 
       <ObservabilityPanel namespace={namespace} config={config} />
     </div>

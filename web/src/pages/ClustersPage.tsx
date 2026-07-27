@@ -1,3 +1,6 @@
+/**
+ * Multi-cluster registration: store kubeconfigs and list registered fleet members.
+ */
 import { useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { useQuery, useMutation } from '@tanstack/react-query';
@@ -5,6 +8,9 @@ import { api } from '../services/api';
 
 interface Ctx { namespace: string }
 
+/**
+ * Multi-cluster registration and read-only imported pool listing for the first cluster.
+ */
 export function ClustersPage() {
   const { namespace } = useOutletContext<Ctx>();
   const [name, setName] = useState('');

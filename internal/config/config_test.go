@@ -28,8 +28,8 @@ func TestLoadDefaults(t *testing.T) {
 	if !cfg.DisableAuth {
 		t.Fatal("expected auth disabled by default")
 	}
-	if cfg.GrafanaUser != "admin" || cfg.GrafanaPassword != "admin" {
-		t.Fatalf("grafana creds: %q/%q", cfg.GrafanaUser, cfg.GrafanaPassword)
+	if cfg.GrafanaUser != "" || cfg.GrafanaPassword != "" {
+		t.Fatalf("expected empty grafana creds by default, got %q/%q", cfg.GrafanaUser, cfg.GrafanaPassword)
 	}
 	if len(cfg.AllowedNamespaces) != 0 {
 		t.Fatalf("expected empty allowlist, got %v", cfg.AllowedNamespaces)
@@ -56,7 +56,7 @@ func TestLoadOverrides(t *testing.T) {
 	if cfg.PrometheusURL != "http://prom:9090" {
 		t.Fatalf("prom: %q", cfg.PrometheusURL)
 	}
-	if cfg.GrafanaBaseURL != "http://graf:3000" || cfg.GrafanaUser != "viewer" {
+	if cfg.GrafanaBaseURL != "http://graf:3000" || cfg.GrafanaUser != "viewer" || cfg.GrafanaPassword != "secret" {
 		t.Fatalf("grafana: %+v", cfg)
 	}
 	if len(cfg.AllowedNamespaces) != 2 || cfg.AllowedNamespaces[0] != "llm-d" {

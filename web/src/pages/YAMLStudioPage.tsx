@@ -1,3 +1,6 @@
+/**
+ * YAML Studio: validate or apply raw llm-d-related manifests via the server.
+ */
 import { useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
@@ -5,6 +8,9 @@ import { api } from '../services/api';
 
 interface Ctx { namespace: string }
 
+/**
+ * Editor for Helm values YAML with server-side port validation dry-run.
+ */
 export function YAMLStudioPage() {
   const { namespace } = useOutletContext<Ctx>();
   const [yaml, setYaml] = useState(`modelArtifacts:

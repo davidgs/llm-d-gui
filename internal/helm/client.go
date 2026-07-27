@@ -1,3 +1,4 @@
+// Package helm installs, upgrades, and lists Helm releases managed by llm-d-gui.
 package helm
 
 import (
@@ -5,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"helm.sh/helm/v3/pkg/action"
@@ -15,14 +17,18 @@ import (
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 )
 
+// ManagedByAnnotation is the release label key marking GUI-managed installs.
 const ManagedByAnnotation = "llm-d.ai/managed-by"
+// ManagedByValue is the release label value for llm-d-gui-managed releases.
 const ManagedByValue = "llm-d-gui"
 
+// Client runs Helm 3 actions against the cluster using optional kubeconfig path.
 type Client struct {
 	settings   *cli.EnvSettings
 	kubeConfig string
 }
 
+// NewClient returns a Helm client. kubeConfig may be empty to use default loading rules.
 func NewClient(kubeConfig string) *Client {
 	settings := cli.New()
 	if kubeConfig != "" {
@@ -43,6 +49,7 @@ func (c *Client) actionConfig(namespace string) (*action.Configuration, error) {
 	return actionConfig, nil
 }
 
+// ReleaseSummary is a JSON-friendly view of a Helm release relevant to the GUI.
 type ReleaseSummary struct {
 	Name       string            `json:"name"`
 	Namespace  string            `json:"namespace"`
@@ -56,6 +63,7 @@ type ReleaseSummary struct {
 	ModelName  string            `json:"modelName,omitempty"`
 }
 
+// ListReleases returns GUI-managed releases in namespace.
 func (c *Client) ListReleases(ctx context.Context, namespace string) ([]*ReleaseSummary, error) {
 	cfg, err := c.actionConfig(namespace)
 	if err != nil {
@@ -77,6 +85,7 @@ func (c *Client) ListReleases(ctx context.Context, namespace string) ([]*Release
 	return summaries, nil
 }
 
+// GetRelease returns summary metadata for an installed release by name.
 func (c *Client) GetRelease(ctx context.Context, namespace, name string) (*ReleaseSummary, error) {
 	cfg, err := c.actionConfig(namespace)
 	if err != nil {
@@ -90,6 +99,7 @@ func (c *Client) GetRelease(ctx context.Context, namespace, name string) (*Relea
 	return releaseToSummary(rel), nil
 }
 
+// GetReleaseValues returns the computed values map for an installed release.
 func (c *Client) GetReleaseValues(ctx context.Context, namespace, name string) (map[string]any, error) {
 	cfg, err := c.actionConfig(namespace)
 	if err != nil {
@@ -99,6 +109,7 @@ func (c *Client) GetReleaseValues(ctx context.Context, namespace, name string) (
 	return get.Run(name)
 }
 
+// InstallRequest describes a chart install or upgrade performed by the GUI.
 type InstallRequest struct {
 	ReleaseName string
 	Namespace   string
@@ -110,6 +121,7 @@ type InstallRequest struct {
 	PresetID    string
 }
 
+// InstallOrUpgrade installs req or upgrades an existing release with the same name.
 func (c *Client) InstallOrUpgrade(ctx context.Context, req InstallRequest) (*release.Release, error) {
 	cfg, err := c.actionConfig(req.Namespace)
 	if err != nil {
@@ -153,6 +165,7 @@ func (c *Client) InstallOrUpgrade(ctx context.Context, req InstallRequest) (*rel
 	return upgrade.Run(req.ReleaseName, chart, req.Values)
 }
 
+// Uninstall removes the named release from namespace.
 func (c *Client) Uninstall(ctx context.Context, namespace, name string) error {
 	cfg, err := c.actionConfig(namespace)
 	if err != nil {
@@ -163,6 +176,7 @@ func (c *Client) Uninstall(ctx context.Context, namespace, name string) error {
 	return err
 }
 
+// TemplateDryRun renders the manifest that would be installed without applying it.
 func (c *Client) TemplateDryRun(ctx context.Context, req InstallRequest) (string, error) {
 	cfg, err := c.actionConfig(req.Namespace)
 	if err != nil {
@@ -194,13 +208,20 @@ func (c *Client) pullChart(repo, name, version string) (string, error) {
 	pull := action.NewPullWithOpts(action.WithConfig(&action.Configuration{}))
 	pull.Settings = c.settings
 	pull.Version = version
-	pull.RepoURL = repo
 	dir, err := os.MkdirTemp("", "llm-d-gui-chart-*")
 	if err != nil {
 		return "", err
 	}
 	pull.DestDir = dir
-	_, err = pull.Run(fmt.Sprintf("%s/%s", repo, name))
+
+	var chartRef string
+	if strings.HasPrefix(repo, "oci://") {
+		chartRef = strings.TrimRight(repo, "/") + "/" + name
+	} else {
+		pull.RepoURL = repo
+		chartRef = name
+	}
+	_, err = pull.Run(chartRef)
 	if err != nil {
 		return "", err
 	}
@@ -221,7 +242,7 @@ func isManaged(rel *release.Release) bool {
 	if rel.Chart != nil && rel.Chart.Metadata != nil {
 		name := rel.Chart.Metadata.Name
 		switch name {
-		case "llm-d-modelservice", "llm-d-infra", "llm-d", "llm-d-router", "inferencepool":
+		case "llm-d-modelservice", "llm-d-infra", "llm-d", "llm-d-router", "llm-d-router-standalone", "inferencepool":
 			return true
 		}
 	}
@@ -268,6 +289,7 @@ func releaseToSummary(rel *release.Release) *ReleaseSummary {
 	return s
 }
 
+// GetInfraStatus returns release summary for the infrastructure/router Helm release.
 func (c *Client) GetInfraStatus(ctx context.Context, namespace, releaseName string) (*ReleaseSummary, error) {
 	cfg, err := c.actionConfig(namespace)
 	if err != nil {

@@ -35,7 +35,7 @@ Tests avoid a live Kubernetes cluster. Topology **Build()** against a real API r
 
 ## GitHub Actions
 
-Workflow: [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)
+### CI — [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)
 
 Triggers on pushes and pull requests to `main` / `master`:
 
@@ -43,6 +43,17 @@ Triggers on pushes and pull requests to `main` / `master`:
 2. **Web** — `npm ci`, typecheck, vitest, production build
 3. **Manifests** — `kubectl kustomize` for app + observability; preset dirs present
 4. **Docker** — multi-stage image build (no push), after Go/Web succeed
+
+### Publish — [`.github/workflows/publish.yml`](../.github/workflows/publish.yml)
+
+Triggers on push to `main` / `master` (including PR merges) and on `v*` tags:
+
+- Builds multi-arch (`linux/amd64`, `linux/arm64`) and pushes to
+  `ghcr.io/<owner>/<repo>` (for this repo: `ghcr.io/davidgs/llm-d-gui`)
+- Tags: `latest` (default branch), `sha-<short>`, and semver tags when applicable
+
+After the first publish, set the GHCR package visibility to **Public** if
+clusters should pull anonymously.
 
 ## Adding tests
 
