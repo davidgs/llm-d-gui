@@ -132,8 +132,11 @@ Non-API paths fall through to the static SPA (`web/dist`). `/api/*` never serves
 
 ## Deployment
 
+Published image `ghcr.io/davidgs/llm-d-gui:latest` — see [deploy-enterprise.md](deploy-enterprise.md).
+
 ```bash
-kubectl apply -k manifests/kustomize/base/
+kubectl apply -k 'https://github.com/davidgs/llm-d-gui/manifests/kustomize/base?ref=main'
+# or: kubectl apply -k manifests/kustomize/base/
 ```
 
 RBAC role templates: `manifests/rbac/roles.yaml`.

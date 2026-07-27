@@ -1,8 +1,12 @@
 # Enterprise deploy guide
 
-Install **llm-d-gui** on an existing Kubernetes cluster, then use **Platform
-Bootstrap** to install the llm-d stack (CRDs, infra, optional observability,
-HF secret) and a first model.
+Two installs, in order:
+
+1. **llm-d-gui** — this console (container + RBAC)  
+2. **llm-d** — platform + optional first model via **Bootstrap** in the UI  
+
+Installing only step 1 leaves Topology at `not_installed` (idle nodes, no router /
+model workloads). That is expected until you run Bootstrap.
 
 This is the **supported** path for production-like GPU Kubernetes. Lab hardware
 (Pi / Jetson) is documented separately in [remote-host.md](remote-host.md) and
@@ -21,42 +25,119 @@ This is the **supported** path for production-like GPU Kubernetes. Lab hardware
 
 The GUI does **not** provision VMs, join nodes, or install OS/GPU drivers.
 
-## Install llm-d-gui
+## Install llm-d-gui (published image)
+
+The in-cluster Deployment pulls **`ghcr.io/davidgs/llm-d-gui:latest`**
+(multi-arch `linux/amd64` + `linux/arm64`). Images are published by
+[`.github/workflows/publish.yml`](../.github/workflows/publish.yml) on every
+merge to `main` and on `v*` tags (`:latest`, `:sha-…`, semver).
+
+You only need the Kustomize manifests (they already pin that image). You do
+**not** need to build locally.
+
+### 1. Confirm the image is pullable
 
 ```bash
-# From this repository
+# Optional: from a machine that can reach GHCR
+docker pull ghcr.io/davidgs/llm-d-gui:latest
+```
+
+If pull fails with `unauthorized` / `denied`, the package is still **private**.
+Either:
+
+- Make the package **Public**: GitHub → Packages → **llm-d-gui** → Package
+  settings → Change visibility, **or**
+- Create a pull secret (next step) with a PAT that has `read:packages`.
+
+### 2. (If private) create an image pull secret
+
+```bash
+# GitHub PAT with read:packages (and SSO authorized if the org requires it)
+kubectl create namespace llm-d-gui --dry-run=client -o yaml | kubectl apply -f -
+
+kubectl -n llm-d-gui create secret docker-registry ghcr-pull \
+  --docker-server=ghcr.io \
+  --docker-username=YOUR_GITHUB_USERNAME \
+  --docker-password=YOUR_GITHUB_PAT \
+  --docker-email=you@example.com \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+Then patch the Deployment after apply (step 3), or add to a local overlay:
+
+```bash
+kubectl -n llm-d-gui patch deploy llm-d-gui --type=json -p='[
+  {"op":"add","path":"/spec/template/spec/imagePullSecrets","value":[{"name":"ghcr-pull"}]}
+]'
+```
+
+### 3. Apply the base manifests
+
+**Option A — no local clone** (kubectl fetches manifests from GitHub):
+
+```bash
+kubectl apply -k 'https://github.com/davidgs/llm-d-gui/manifests/kustomize/base?ref=main'
+```
+
+**Option B — from a checkout** (same image; useful when iterating on RBAC):
+
+```bash
+git clone --depth 1 https://github.com/davidgs/llm-d-gui.git
+cd llm-d-gui
 kubectl apply -k manifests/kustomize/base/
 ```
 
 This creates namespace `llm-d-gui`, ServiceAccount, ClusterRole/Binding,
-Deployment, and Service.
+Deployment (`image: ghcr.io/davidgs/llm-d-gui:latest`), Service, and the
+bootstrap versions ConfigMap.
 
-### Image
-
-Default manifest image: `ghcr.io/davidgs/llm-d-gui:latest`, published by
-[`.github/workflows/publish.yml`](../.github/workflows/publish.yml) on every
-merge to `main` (and on `v*` tags). Multi-arch: `linux/amd64` + `linux/arm64`.
-
-Until the first successful publish (or if the GHCR package is still private):
+Pin a release tag instead of `latest` when you want stability:
 
 ```bash
-docker build -t ghcr.io/davidgs/llm-d-gui:latest .
-# push, or for k3s lab:
-#   docker save ghcr.io/davidgs/llm-d-gui:latest | sudo k3s ctr images import -
-# Lab overlay with imagePullPolicy Never:
-#   kubectl apply -k manifests/kustomize/overlays/lab-local-image/
+# After apply, or via a small overlay:
+kubectl -n llm-d-gui set image deploy/llm-d-gui \
+  llm-d-gui=ghcr.io/davidgs/llm-d-gui:v0.1.0   # example tag from GHCR
 ```
 
-### Access
+### 4. Verify the pod is running
 
 ```bash
-kubectl -n llm-d-gui port-forward svc/llm-d-gui 8080:80
+kubectl -n llm-d-gui get deploy,pods,svc
+kubectl -n llm-d-gui rollout status deploy/llm-d-gui --timeout=120s
+
+# If ImagePullBackOff:
+kubectl -n llm-d-gui describe pod -l app=llm-d-gui | tail -40
+# → fix package visibility or imagePullSecrets (steps 1–2)
 ```
 
-Or apply the Ingress overlay after editing the host:
+### 5. Open the UI
+
+The default Service is **NodePort `30808`** — open it on any cluster node IP
+(no `kubectl port-forward` required):
 
 ```bash
+# Discover the assigned NodePort (should be 30808) and a node address:
+kubectl -n llm-d-gui get svc llm-d-gui
+kubectl get nodes -o wide
+
+# open http://<node-external-or-internal-ip>:30808
+# e.g. http://llm-d-host.local:30808  or  http://192.168.1.135:30808
+```
+
+Optional: local-only port-forward (binds localhost unless you pass `--address`):
+
+```bash
+kubectl -n llm-d-gui port-forward --address 0.0.0.0 svc/llm-d-gui 8080:80
+```
+
+Or apply the Ingress overlay after editing the host (switches the Service to
+ClusterIP):
+
+```bash
+# From a checkout:
 kubectl apply -k manifests/kustomize/overlays/ingress/
+# Or remote:
+# kubectl apply -k 'https://github.com/davidgs/llm-d-gui/manifests/kustomize/overlays/ingress?ref=main'
 ```
 
 ### Auth
@@ -68,15 +149,133 @@ passes `X-Forwarded-User` (or set `USERID_HEADER`). For a lab break-glass:
 kubectl -n llm-d-gui set env deploy/llm-d-gui APP_DISABLE_AUTH=true
 ```
 
-### Observability wiring
+---
 
-After Bootstrap installs Prometheus/Grafana (or you install them yourself):
+## Deploy llm-d (Platform Bootstrap)
+
+Installing the GUI does **not** install llm-d. Topology will show cluster status
+`not_installed` and *“llm-d is not installed in this namespace”* until you run
+**Bootstrap**. That is the supported way to install the platform on an existing
+cluster.
+
+What Bootstrap installs (when options are left at defaults):
+
+| Step | What it does |
+|------|----------------|
+| Gateway / GAIE CRDs | Pinned Gateway API + inference networking CRDs |
+| GPU device plugin | Only if GPUs exist but are not allocatable |
+| `llm-d-infra` Helm | Router / EPP (OCI chart from `bootstrap/versions.yaml`) |
+| Observability | Optional kube-prometheus-stack in `llm-d-monitoring` |
+| HF token Secret | Optional `llm-d-hf-token` in the target namespace |
+| Model servers | Optional vLLM Deployments on nodes labeled `llm-d.ai/role=model-server` |
+
+### Prerequisites for Bootstrap
+
+- Cluster-admin to install/update the GUI manifests (RBAC below)
+- Worker nodes already joined; GPU drivers on GPU nodes if you use GPUs
+- The GUI ServiceAccount must be allowed to **create namespaces** (included in
+  current `manifests/kustomize/base/`). If Bootstrap fails with
+  `cannot create resource "namespaces"`, re-apply the base manifests and retry.
+- For model-server Deployments: label GPU workers, e.g.
+
+```bash
+kubectl label node <gpu-node> llm-d.ai/role=model-server --overwrite
+# Router / control node (optional guide label used by lab profiles):
+kubectl label node <router-node> llm-d.ai/role=router --overwrite
+```
+
+### UI walkthrough
+
+1. Open the GUI (port-forward or Ingress from above).
+2. On **Topology**, if you see `not_installed`, click **Bootstrap** (nav or the
+   empty-state link). Do **not** use **Deploy** yet — that page expects infra
+   already present and only deploys Helm model presets.
+3. **Run Preflight Checks** — reviews CRDs, GPU capacity vs allocatable, LWS,
+   storage classes. Warnings are OK for a first install (missing Gateway CRDs
+   are installed by Bootstrap).
+4. Under **Options**:
+   - **Helm values profile**
+     - `Minimal` — enterprise / generic GPU clusters (default)
+     - `Lab Jetson / Pi` — small resources + guide labels ([lab-rebuild.md](lab-rebuild.md))
+     - `None` — chart defaults only; supply custom values paths/YAML
+   - Optional **Infra / Observability Helm values** (server path under
+     `HELM_VALUES_DIRS` and/or inline YAML). Merge order: profile → path file →
+     paste. Do **not** put secrets in pasted values.
+   - Leave **Install observability** checked unless you already run Prometheus/Grafana.
+   - Leave **Deploy model servers** checked to place a small vLLM per labeled
+     model-server node (default URI `Qwen/Qwen3-0.6B` — use something small on
+     Jetson/Pi). Uncheck if you will only use enterprise Helm presets later.
+   - Paste a **Hugging Face token** if the model needs gated weights (stored as
+     a Secret; never logged). You can also add it later under **Settings**.
+5. **Dry-run Plan** (optional) → **Install Platform**.
+6. Watch **Steps** until overall status is `ready` (gateway-crds, infra,
+   observability, model-servers, etc.). This can take several minutes.
+7. Return to **Topology** — you should see router / model-server workloads
+   instead of idle capacity-only cards. Cluster badge should leave `not_installed`.
+
+### After Bootstrap: Settings and observability wiring
+
+If banners still say Prometheus/Grafana or `llm-d-hf-token` are missing:
+
+1. Open **Settings**.
+2. Paste the HF token and save (creates/updates `llm-d-hf-token`).
+3. **Discover** Prometheus / Grafana URLs → **Save** (live-applies; no GUI restart).
+
+Or apply the Kustomize overlay once service DNS names match your install:
 
 ```bash
 kubectl apply -k manifests/kustomize/overlays/observability-wired/
+# remote:
+# kubectl apply -k 'https://github.com/davidgs/llm-d-gui/manifests/kustomize/overlays/observability-wired?ref=main'
 ```
 
-Edit the overlay if your service DNS names differ.
+### First model (enterprise Helm presets)
+
+Bootstrap’s **model-servers** step is the lab/edge path (one Deployment per
+labeled node). On larger GPU clusters, after Bootstrap is `ready`:
+
+1. Stay on **Bootstrap** → section **Optional: Helm preset model**, **or** open
+   **Deploy** in the nav.
+2. Pick a preset (disabled presets show why — e.g. needs GPU or LWS).
+3. **Deploy first model** / complete the Deploy wizard.
+
+List allowlisted values files: `GET /api/helm-values/files?prefix=`.
+
+Pinned chart/manifest versions:
+[bootstrap/versions.yaml](../bootstrap/versions.yaml)
+(mirrored at `manifests/kustomize/base/bootstrap-versions.yaml` — keep in sync).
+
+### If infra already exists
+
+Skip Bootstrap install. Use **Deploy** only to add models on top of an existing
+llm-d router / InferencePool. Topology empty-state text:
+*“Use Bootstrap to install platform + first model, or Deploy if infra already exists.”*
+
+### Verify from the CLI
+
+```bash
+kubectl -n llm-d get pods,svc,inferencepools
+kubectl -n llm-d-monitoring get pods   # if observability was installed
+curl -sS http://127.0.0.1:8080/api/namespaces/llm-d/health
+```
+
+---
+
+## Alternative: build and load a local GUI image
+
+Use this only when GHCR is unreachable or you are developing the GUI itself.
+See also [lab-rebuild.md](lab-rebuild.md) for the Jetson/Pi lab host.
+
+```bash
+git clone https://github.com/davidgs/llm-d-gui.git && cd llm-d-gui
+docker build -t ghcr.io/davidgs/llm-d-gui:latest .
+
+# Push to a registry your cluster can pull, OR for single-node k3s:
+#   docker save ghcr.io/davidgs/llm-d-gui:latest | sudo k3s ctr images import -
+
+# Lab overlay: imagePullPolicy Never (node-local image)
+kubectl apply -k manifests/kustomize/overlays/lab-local-image/
+```
 
 ## RBAC personas
 
@@ -88,39 +287,25 @@ Edit the overlay if your service DNS names differ.
 
 Bootstrap mutations are SAR-checked when auth is enabled.
 
-## Platform Bootstrap (UI)
-
-1. Open **Bootstrap**.
-2. **Run preflight** — CRDs, GPU capacity vs allocatable, LWS, storage classes.
-3. Configure namespace, storage class, optional HF token, observability toggle.
-4. Choose a **Helm values profile** (`minimal` default, `lab-jetson`, or `none`) and optionally
-   supply custom infra / observability values via **server path** (under `HELM_VALUES_DIRS`)
-   and/or **inline YAML**. Merge order: profile → path file → paste. Do not put secrets in
-   pasted values; use Kubernetes Secrets instead.
-5. **Plan** (dry-run) → **Install**.
-6. When Ready, model servers should appear on labeled GPU nodes (Bootstrap
-   `model-servers` step). Optionally deploy an enterprise Helm preset from the
-   wizard footer or Deploy page (same path/YAML overlay on presets).
-
-List allowlisted values files: `GET /api/helm-values/files?prefix=`.
-
-Pinned chart/manifest versions live in [bootstrap/versions.yaml](../bootstrap/versions.yaml)
-(mirrored for Kustomize at `manifests/kustomize/base/bootstrap-versions.yaml` — keep them in sync).
-
 ## Day-2
 
-- **Settings** — add or update Hugging Face token Secret; discover and live-apply
-  Prometheus / Grafana URLs (no GUI restart)
-- **Topology** — fleet map across inference + monitoring namespaces  
-- **Playground** — set `GATEWAY_ENDPOINT` or rely on discovery  
-- **Routing / Models / Benchmarks** — existing pages  
+- **Settings** — HF token; discover and live-apply Prometheus / Grafana URLs
+- **Topology** — fleet map across inference + monitoring namespaces
+- **Playground** — set `GATEWAY_ENDPOINT` or rely on discovery
+- **Routing / Models / Benchmarks** — existing pages
 
 ## Troubleshooting
 
 | Symptom | Check |
 |---------|--------|
-| Preflight: Gateway API missing | Run Bootstrap install (gateway-crds step) or install CRDs out of band |
+| Topology `not_installed` | Expected until Bootstrap completes — open **Bootstrap** → Install Platform |
+| Bootstrap `cannot create resource "namespaces"` | GUI SA lacked namespace create — re-apply `manifests/kustomize/base/`, then Install again. Immediate workaround: `kubectl create ns llm-d llm-d-monitoring` then retry |
+| Bootstrap other `forbidden` | Re-apply base ClusterRole, or apply `manifests/rbac/roles.yaml` (binds platform-admin to the GUI SA) |
+| `ImagePullBackOff` on GUI | Package public? `docker pull ghcr.io/davidgs/llm-d-gui:latest`. Private → `ghcr-pull` + `imagePullSecrets` |
+| Preflight: Gateway API missing | Normal before first install; Bootstrap `gateway-crds` step installs them |
 | GPUs present but not allocatable | Bootstrap `gpu-plugin` step, or install NVIDIA device plugin manually |
-| KPIs disabled | Open **Settings** → Discover / Save observability, or set `PROMETHEUS_URL` |
-| Missing HF token | **Settings** → Hugging Face token (creates `llm-d-hf-token`) |
+| Model servers stay idle | Node labeled `llm-d.ai/role=model-server`? Model-servers option enabled? |
+| KPIs / Prom / Grafana banners | **Settings** → Discover / Save, or observability overlay after Bootstrap |
+| Missing HF token banner | **Settings** → Hugging Face token (or paste during Bootstrap) |
 | Playground fails | Gateway Service / NodePort / Ingress URL in `GATEWAY_ENDPOINT` |
+| Auth errors in UI | Ingress must send `X-Forwarded-User`, or set `APP_DISABLE_AUTH=true` for lab |

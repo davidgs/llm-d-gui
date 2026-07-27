@@ -49,18 +49,21 @@ bash scripts/start-gui.sh
 # Builds web/dist if missing, then starts one Go process that serves API + SPA.
 ```
 
-**In-cluster** (after `ghcr.io/davidgs/llm-d-gui:latest` is public, or with a local image):
+**In-cluster** from the published image — full steps (visibility, pull secret,
+verify) are in [deploy-enterprise.md](deploy-enterprise.md):
 
 ```bash
-# From GHCR (multi-arch includes arm64):
-kubectl apply -k manifests/kustomize/base/
+# From GHCR (multi-arch includes arm64); no local docker build required:
+kubectl apply -k 'https://github.com/davidgs/llm-d-gui/manifests/kustomize/base?ref=main'
+# or from a checkout: kubectl apply -k manifests/kustomize/base/
 
-# Or build/import locally:
-# docker build -t llm-d-gui:local .
-# docker save llm-d-gui:local | sudo k3s ctr images import -
+# Or build/import locally when GHCR is unreachable:
+# docker build -t ghcr.io/davidgs/llm-d-gui:latest .
+# docker save ghcr.io/davidgs/llm-d-gui:latest | sudo k3s ctr images import -
 # kubectl apply -k manifests/kustomize/overlays/lab-local-image/
 
-kubectl -n llm-d-gui port-forward svc/llm-d-gui 8080:80
+kubectl -n llm-d-gui get svc llm-d-gui
+# open http://<node-ip-or-hostname>:30808  (default NodePort)
 ```
 
 ## 3. Bootstrap from the UI (or API)
