@@ -13,7 +13,7 @@ only — not the product default.
 
 ```text
 1. Kubernetes cluster with worker nodes (GPU optional)
-2. kubectl apply -k manifests/kustomize/base/   # install this GUI
+2. Install GUI from GHCR (see Quick Start / deploy-enterprise.md)
 3. Open the UI → Bootstrap → Platform install
 4. Guided first model (or Deploy page)
 5. Operate: Topology, Playground, Routing, Observability
@@ -57,30 +57,40 @@ make docs           # all of the above (except pkgsite serve)
 - Worker nodes joined (GPU nodes recommended; CPU-sim preset works without GPUs)
 - Optional: NVIDIA drivers already on GPU nodes (device plugin can be installed by Bootstrap)
 
-### Install the GUI in-cluster
+### Install the GUI in-cluster (published GHCR image)
 
-Image: `ghcr.io/davidgs/llm-d-gui:latest` (published on merge to `main`).
-For lab hosts without a pullable image, use [lab-rebuild.md](docs/lab-rebuild.md)
-out-of-cluster.
-
-```bash
-kubectl apply -k manifests/kustomize/base/
-
-# Optional: wire Prometheus/Grafana service URLs once observability exists
-kubectl apply -k manifests/kustomize/overlays/observability-wired/
-
-# Optional: Ingress (edit host first)
-# kubectl apply -k manifests/kustomize/overlays/ingress/
-```
-
-Port-forward for a quick try:
+Full steps (pull secret if private, verify, access):  
+**[docs/deploy-enterprise.md](docs/deploy-enterprise.md)**
 
 ```bash
-kubectl -n llm-d-gui port-forward svc/llm-d-gui 8080:80
-# open http://127.0.0.1:8080
+# Manifests already use ghcr.io/davidgs/llm-d-gui:latest — no local docker build.
+kubectl apply -k 'https://github.com/davidgs/llm-d-gui/manifests/kustomize/base?ref=main'
+
+kubectl -n llm-d-gui rollout status deploy/llm-d-gui
+# Default Service is NodePort 30808 — open on any node IP (no port-forward):
+#   http://<node-ip-or-hostname>:30808
 ```
 
-Then open **Bootstrap**, run preflight, install the platform, and deploy a first model.
+If the pod cannot pull the image, make the GHCR package **Public** or add a
+`ghcr-pull` docker-registry secret (see the deploy guide).
+
+### Deploy llm-d (after the GUI is up)
+
+Topology will show **`not_installed`** until you install the platform. Full
+walkthrough: **[Deploy llm-d (Platform Bootstrap)](docs/deploy-enterprise.md#deploy-llm-d-platform-bootstrap)**.
+
+1. Open the UI → **Bootstrap** (or click **Bootstrap** from the Topology empty state).
+2. **Run Preflight Checks**.
+3. Choose profile (`Minimal` for enterprise, `Lab Jetson / Pi` for the lab), leave
+   observability / model-servers enabled if desired, paste HF token if needed.
+4. **Install Platform** → wait until steps are `ready`.
+5. **Settings** → HF token + Discover/Save Prometheus & Grafana if banners remain.
+6. Optional enterprise model: Bootstrap “Deploy first model” or the **Deploy** page.
+
+Do **not** start on **Deploy** when status is `not_installed` — that path assumes
+infra already exists.
+
+Lab / no-registry GUI builds: [docs/lab-rebuild.md](docs/lab-rebuild.md).
 
 ### Local development
 
