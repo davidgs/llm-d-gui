@@ -101,15 +101,10 @@ func (s *Server) handlePutObservabilitySettings(w http.ResponseWriter, r *http.R
 	if grafUser == "" {
 		grafUser = curUser
 	}
-	if grafUser == "" {
-		grafUser = "admin"
-	}
 	if grafPass == "" {
 		grafPass = curPass
 	}
-	if grafPass == "" {
-		grafPass = "admin"
-	}
+	// Do not invent default credentials — leave empty when unset (anonymous / no API auth).
 
 	guiNS := guiStatusNamespace()
 	_ = s.k8s.EnsureNamespace(r.Context(), guiNS)
@@ -127,13 +122,18 @@ func (s *Server) handlePutObservabilitySettings(w http.ResponseWriter, r *http.R
 	s.cfg.GrafanaPassword = grafPass
 	s.mu.Unlock()
 
-	depMsg := ""
-	if err := s.k8s.PatchDeploymentEnv(r.Context(), guiNS, "llm-d-gui", map[string]string{
+	envPatch := map[string]string{
 		"PROMETHEUS_URL":   promURL,
 		"GRAFANA_BASE_URL": grafURL,
-		"GRAFANA_USER":     grafUser,
-		"GRAFANA_PASSWORD": grafPass,
-	}); err != nil {
+	}
+	if grafUser != "" {
+		envPatch["GRAFANA_USER"] = grafUser
+	}
+	if grafPass != "" {
+		envPatch["GRAFANA_PASSWORD"] = grafPass
+	}
+	depMsg := ""
+	if err := s.k8s.PatchDeploymentEnv(r.Context(), guiNS, "llm-d-gui", envPatch); err != nil {
 		depMsg = "in-cluster Deployment not patched: " + err.Error()
 	}
 
@@ -170,7 +170,6 @@ func (s *Server) handleDiscoverObservability(w http.ResponseWriter, r *http.Requ
 		"monitoringNamespace": monNS,
 		"prometheusUrl":       promURL,
 		"grafanaBaseUrl":      grafURL,
-		"grafanaUser":         "admin",
 	})
 }
 
@@ -214,17 +213,22 @@ func (s *Server) handlePutHFToken(w http.ResponseWriter, r *http.Request) {
 
 // writeObservabilityConfigMap persists Prometheus and Grafana URLs in the GUI namespace ConfigMap.
 func (s *Server) writeObservabilityConfigMap(ctx context.Context, guiNS, promURL, grafURL, user, password string) error {
+	data := map[string]string{
+		"PROMETHEUS_URL":   promURL,
+		"GRAFANA_BASE_URL": grafURL,
+	}
+	if user != "" {
+		data["GRAFANA_USER"] = user
+	}
+	if password != "" {
+		data["GRAFANA_PASSWORD"] = password
+	}
 	_, err := s.k8s.CreateOrUpdateConfigMap(ctx, guiNS, &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      observabilityConfigMap,
 			Namespace: guiNS,
 		},
-		Data: map[string]string{
-			"PROMETHEUS_URL":   promURL,
-			"GRAFANA_BASE_URL": grafURL,
-			"GRAFANA_USER":     user,
-			"GRAFANA_PASSWORD": password,
-		},
+		Data: data,
 	})
 	return err
 }

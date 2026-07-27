@@ -28,7 +28,7 @@ the binary. Prefer in-cluster GUI + Bootstrap for rebuilds: [lab-rebuild.md](lab
 
 | Service | Access |
 |---------|--------|
-| Grafana | http://llm-d-host.local:30776 (admin / admin) |
+| Grafana | http://llm-d-host.local:30776 (use your Grafana credentials) |
 | Prometheus | http://llm-d-host.local:31434 |
 | GUI API | http://llm-d-host.local:8080 |
 

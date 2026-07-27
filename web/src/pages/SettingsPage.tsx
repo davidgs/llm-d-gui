@@ -199,7 +199,7 @@ export function SettingsPage() {
               className="w-full mt-1 bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm"
               value={grafanaPassword}
               onChange={(e) => setGrafanaPassword(e.target.value)}
-              placeholder={settings?.grafanaPasswordSet ? '••••••••' : 'admin'}
+              placeholder={settings?.grafanaPasswordSet ? '••••••••' : 'optional'}
             />
           </div>
         </div>

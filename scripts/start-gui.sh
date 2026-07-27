@@ -109,8 +109,9 @@ if [[ -z "${GRAFANA_BASE_URL:-}" ]]; then
 fi
 if [[ -n "${GRAFANA_BASE_URL:-}" ]]; then
   export GRAFANA_BASE_URL
-  export GRAFANA_USER="${GRAFANA_USER:-admin}"
-  export GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-admin}"
+  # Credentials must come from the environment or Settings — no default password.
+  [[ -n "${GRAFANA_USER:-}" ]] && export GRAFANA_USER
+  [[ -n "${GRAFANA_PASSWORD:-}" ]] && export GRAFANA_PASSWORD
 else
   unset GRAFANA_BASE_URL GRAFANA_USER GRAFANA_PASSWORD || true
 fi

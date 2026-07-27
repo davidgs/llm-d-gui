@@ -31,13 +31,15 @@ You can still set env vars instead:
 ```bash
 # Service names are Helm-truncated (often …-stac-prometheus). Discover:
 kubectl -n llm-d-monitoring get svc | grep prometheus
-export PROMETHEUS_URL=http://llm-d-kube-prometheus-stac-prometheus.llm-d-monitoring.svc:9090
-export GRAFANA_BASE_URL=http://llm-d-grafana.llm-d-monitoring.svc:80
-export GRAFANA_USER=admin
-export GRAFANA_PASSWORD=admin
+export PROMETHEUS_URL=http://<prometheus-cluster-ip>:9090
+export GRAFANA_BASE_URL=http://<grafana-host-or-ip>
+# Optional — only if Grafana basic auth is required for API discovery:
+# export GRAFANA_USER=...
+# export GRAFANA_PASSWORD=...   # set locally; do not commit
 ```
 
-On the lab host, `scripts/start-gui.sh` discovers these automatically.
+On the lab host, `scripts/start-gui.sh` discovers Prometheus/Grafana URLs automatically.
+Set `GRAFANA_USER` / `GRAFANA_PASSWORD` in the environment or via **Settings** if needed.
 
 Or apply [manifests/kustomize/overlays/observability-wired](../manifests/kustomize/overlays/observability-wired/).
 

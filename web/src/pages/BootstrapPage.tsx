@@ -240,7 +240,7 @@ export function BootstrapPage() {
                     className="w-full mt-1 h-28 bg-slate-800 border border-slate-700 rounded px-3 py-2 text-xs font-mono"
                     value={observabilityValuesYaml}
                     onChange={(e) => setObservabilityValuesYaml(e.target.value)}
-                    placeholder={"grafana:\n  adminPassword: admin"}
+                    placeholder={"grafana:\n  # set adminPassword via env GRAFANA_PASSWORD or custom values"}
                   />
                 </div>
               </div>

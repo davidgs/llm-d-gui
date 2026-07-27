@@ -485,12 +485,7 @@ func (s *Service) Install(ctx context.Context, req PlanRequest) error {
 			s.updateStep(StepWireGUI, StepSkipped, "observability ConfigMap: "+err.Error())
 			return nil
 		}
-		err = s.k8s.PatchDeploymentEnv(ctx, guiNS, "llm-d-gui", map[string]string{
-			"PROMETHEUS_URL":   promURL,
-			"GRAFANA_BASE_URL": grafURL,
-			"GRAFANA_USER":     "admin",
-			"GRAFANA_PASSWORD": "admin",
-		})
+		err = s.k8s.PatchDeploymentEnv(ctx, guiNS, "llm-d-gui", observabilityEnv(promURL, grafURL))
 		if err != nil {
 			s.updateStep(StepWireGUI, StepOK, "ConfigMap written; in-cluster GUI not patched: "+err.Error())
 			return nil
@@ -544,19 +539,31 @@ func (s *Service) fail(msg string) {
 }
 
 func (s *Service) writeObservabilityConfig(ctx context.Context, guiNS, promURL, grafURL string) error {
+	data := observabilityEnv(promURL, grafURL)
 	_, err := s.k8s.CreateOrUpdateConfigMap(ctx, guiNS, &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "llm-d-gui-observability",
 			Namespace: guiNS,
 		},
-		Data: map[string]string{
-			"PROMETHEUS_URL":   promURL,
-			"GRAFANA_BASE_URL": grafURL,
-			"GRAFANA_USER":     "admin",
-			"GRAFANA_PASSWORD": "admin",
-		},
+		Data: data,
 	})
 	return err
+}
+
+// observabilityEnv builds Prom/Grafana wiring for ConfigMap / Deployment env.
+// Credentials come only from GRAFANA_USER / GRAFANA_PASSWORD (never hardcoded).
+func observabilityEnv(promURL, grafURL string) map[string]string {
+	data := map[string]string{
+		"PROMETHEUS_URL":   promURL,
+		"GRAFANA_BASE_URL": grafURL,
+	}
+	if u := strings.TrimSpace(os.Getenv("GRAFANA_USER")); u != "" {
+		data["GRAFANA_USER"] = u
+	}
+	if p := os.Getenv("GRAFANA_PASSWORD"); p != "" {
+		data["GRAFANA_PASSWORD"] = p
+	}
+	return data
 }
 
 func (s *Service) persistStatus(ctx context.Context) error {
@@ -763,11 +770,8 @@ func labJetsonInfraValues(chart string) map[string]any {
 }
 
 func minimalObservabilityValues() map[string]any {
-	return map[string]any{
-		"grafana": map[string]any{
-			"adminPassword": "admin",
-		},
-	}
+	// Do not embed Grafana admin passwords in source; set via custom values / Settings.
+	return map[string]any{}
 }
 
 // labJetsonObservabilityValues keeps Prometheus/Grafana off GPU / model-server nodes.
@@ -814,10 +818,9 @@ func labJetsonObservabilityValues() map[string]any {
 			},
 		},
 	}
-	return map[string]any{
+	out := map[string]any{
 		"grafana": map[string]any{
-			"adminPassword": "admin",
-			"affinity":      preferRouter,
+			"affinity": preferRouter,
 		},
 		"prometheus": map[string]any{
 			"prometheusSpec": map[string]any{
@@ -840,4 +843,9 @@ func labJetsonObservabilityValues() map[string]any {
 			"affinity": preferRouter,
 		},
 	}
+	// Optional: operator-supplied password via env (not committed defaults).
+	if p := os.Getenv("GRAFANA_PASSWORD"); p != "" {
+		out["grafana"].(map[string]any)["adminPassword"] = p
+	}
+	return out
 }

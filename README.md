@@ -103,8 +103,8 @@ make check          # CI-parity local gate
 | `ALLOWED_NAMESPACES` | all | Comma-separated namespace allowlist |
 | `PROMETHEUS_URL` | | Prometheus base URL for KPI queries |
 | `GRAFANA_BASE_URL` | | Grafana base URL for dashboard links |
-| `GRAFANA_USER` | `admin` | Grafana API user (UID discovery) |
-| `GRAFANA_PASSWORD` | `admin` | Grafana API password |
+| `GRAFANA_USER` | | Grafana API user (optional; for dashboard UID discovery) |
+| `GRAFANA_PASSWORD` | | Grafana API password (optional; set via env or Settings — never commit) |
 | `GATEWAY_ENDPOINT` | | Inference gateway URL for playground |
 | `BOOTSTRAP_STATUS_NAMESPACE` | `llm-d-gui` | ConfigMap namespace for Bootstrap status |
 | `KUBECONFIG` | | Path to kubeconfig (out-of-cluster) |
