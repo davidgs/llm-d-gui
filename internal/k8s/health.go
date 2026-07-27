@@ -8,12 +8,14 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// ComponentHealth describes one row in a namespace health report.
 type ComponentHealth struct {
 	Name    string `json:"name"`
 	Status  string `json:"status"`
 	Message string `json:"message,omitempty"`
 }
 
+// HealthReport is the JSON payload for GET .../health.
 type HealthReport struct {
 	Overall    string            `json:"overall"`
 	Namespace  string            `json:"namespace"`
@@ -21,6 +23,7 @@ type HealthReport struct {
 	CheckedAt  time.Time         `json:"checkedAt"`
 }
 
+// CheckHealth evaluates GAIE CRDs, pools, router/EPP, gateway, and HF token in a namespace.
 func (c *Client) CheckHealth(ctx context.Context, namespace, infraRelease string) (*HealthReport, error) {
 	report := &HealthReport{
 		Namespace:  namespace,

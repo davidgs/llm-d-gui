@@ -1,3 +1,6 @@
+/**
+ * Detail view for one model release: status, pods, events, and related resources.
+ */
 import { useParams, useOutletContext } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../services/api';
@@ -5,6 +8,11 @@ import { StatusBadge } from '../components/StatusBadge';
 
 interface Ctx { namespace: string }
 
+/**
+ * Detail view for a single model release (route param `name`).
+ *
+ * Shows deployments, pods, events, autoscaling config, and preset drift detection.
+ */
 export function ModelDetailPage() {
   const { name } = useParams<{ name: string }>();
   const { namespace } = useOutletContext<Ctx>();

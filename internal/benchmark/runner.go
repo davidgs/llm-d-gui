@@ -1,3 +1,4 @@
+// Package benchmark launches in-cluster llm-d-benchmark Jobs and tracks run status.
 package benchmark
 
 import (
@@ -13,6 +14,7 @@ import (
 	"github.com/llm-d/llm-d-gui/internal/k8s"
 )
 
+// RunRequest starts a benchmark Job in the target namespace.
 type RunRequest struct {
 	Name      string `json:"name"`
 	Namespace string `json:"namespace"`
@@ -21,6 +23,7 @@ type RunRequest struct {
 	Duration  string `json:"duration"`
 }
 
+// RunStatus is the API-visible state of one benchmark run.
 type RunStatus struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
@@ -31,16 +34,19 @@ type RunStatus struct {
 	Results   map[string]any `json:"results,omitempty"`
 }
 
+// Runner creates benchmark Jobs and caches run metadata in memory.
 type Runner struct {
 	k8s *k8s.Client
 	mu  sync.Mutex
 	runs map[string]*RunStatus
 }
 
+// New returns a Runner backed by the cluster Kubernetes client.
 func New(k8sClient *k8s.Client) *Runner {
 	return &Runner{k8s: k8sClient, runs: map[string]*RunStatus{}}
 }
 
+// Start creates a benchmark Job and records an in-memory RunStatus.
 func (r *Runner) Start(ctx context.Context, req RunRequest) (*RunStatus, error) {
 	id := fmt.Sprintf("bench-%d", time.Now().Unix())
 	status := &RunStatus{
@@ -92,6 +98,7 @@ func (r *Runner) Start(ctx context.Context, req RunRequest) (*RunStatus, error) 
 	return status, nil
 }
 
+// Get returns a cached RunStatus by benchmark ID.
 func (r *Runner) Get(id string) (*RunStatus, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -99,6 +106,7 @@ func (r *Runner) Get(id string) (*RunStatus, bool) {
 	return s, ok
 }
 
+// List returns all benchmark runs known to this process.
 func (r *Runner) List() []*RunStatus {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -109,6 +117,7 @@ func (r *Runner) List() []*RunStatus {
 	return list
 }
 
+// Refresh updates RunStatus from the Job and pod logs in the cluster.
 func (r *Runner) Refresh(ctx context.Context, namespace, id string) (*RunStatus, error) {
 	job, err := r.k8s.Clientset.BatchV1().Jobs(namespace).Get(ctx, id, metav1.GetOptions{})
 	if err != nil {

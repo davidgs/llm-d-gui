@@ -1,3 +1,4 @@
+// Command server is the llm-d-gui HTTP API and single-page application entrypoint.
 package main
 
 import (
@@ -23,6 +24,7 @@ import (
 	"github.com/llm-d/llm-d-gui/internal/watch"
 )
 
+// main wires configuration, Kubernetes/Helm clients, and the HTTP API + SPA server.
 func main() {
 	cfg := config.Load()
 
@@ -59,11 +61,18 @@ func main() {
 	grafanaClient := grafana.New(cfg.GrafanaBaseURL, cfg.GrafanaUser, cfg.GrafanaPassword)
 	topoBuilder := topology.NewBuilder(k8sClient)
 
+	webDir := os.Getenv("WEB_DIST_DIR")
+	if webDir == "" {
+		webDir = "web/dist"
+	}
 	var staticFS http.FileSystem
-	if webDir := os.Getenv("WEB_DIST_DIR"); webDir != "" {
+	if st, err := os.Stat(filepath.Join(webDir, "index.html")); err == nil && !st.IsDir() {
 		staticFS = http.Dir(webDir)
-	} else if sub, err := fs.Sub(os.DirFS("web/dist"), "."); err == nil {
+		log.Printf("serving SPA from %s", webDir)
+	} else if sub, err := fs.Sub(os.DirFS(webDir), "."); err == nil {
+		// DirFS always constructs; Open will 404 if empty — warn clearly.
 		staticFS = http.FS(sub)
+		log.Printf("warning: %s/index.html missing — UI will 404 until you build the frontend (cd web && npm ci && npm run build)", webDir)
 	}
 
 	server := api.New(

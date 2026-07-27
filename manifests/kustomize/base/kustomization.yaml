@@ -4,3 +4,9 @@ namespace: llm-d-gui
 resources:
   - deployment.yaml
   - namespace.yaml
+configMapGenerator:
+  - name: llm-d-gui-bootstrap-versions
+    files:
+      - versions.yaml=bootstrap-versions.yaml
+generatorOptions:
+  disableNameSuffixHash: true

@@ -99,8 +99,14 @@ GET  /api/sse/namespaces/{ns}/models/{name}
 
 ```
 POST /api/bootstrap/preflight
+POST /api/bootstrap/plan
 POST /api/bootstrap/install
 GET  /api/bootstrap/status
+GET  /api/helm-values/files?prefix=
+GET  /api/settings?namespace=
+PUT  /api/settings/observability
+POST /api/settings/observability/discover
+PUT  /api/namespaces/{ns}/hf-token
 GET/POST/PUT/DELETE /api/namespaces/{ns}/objectives
 GET/POST/PUT/DELETE /api/namespaces/{ns}/rewrites
 GET  /api/namespaces/{ns}/httproutes

@@ -1,3 +1,6 @@
+/**
+ * Root application shell: React Query, client-side routing, and page routes.
+ */
 import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Layout } from './components/Layout';
@@ -11,9 +14,12 @@ import { BenchmarksPage } from './pages/BenchmarksPage';
 import { PlaygroundPage } from './pages/PlaygroundPage';
 import { YAMLStudioPage } from './pages/YAMLStudioPage';
 import { TopologyPage } from './pages/TopologyPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { DocsPage } from './pages/DocsPage';
 
 const queryClient = new QueryClient();
 
+/** Top-level router and shared providers for all GUI pages. */
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -27,10 +33,13 @@ export function App() {
             <Route path="/deploy" element={<DeployPage />} />
             <Route path="/routing" element={<RoutingPage />} />
             <Route path="/bootstrap" element={<BootstrapPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
             <Route path="/clusters" element={<ClustersPage />} />
             <Route path="/benchmarks" element={<BenchmarksPage />} />
             <Route path="/playground" element={<PlaygroundPage />} />
             <Route path="/yaml" element={<YAMLStudioPage />} />
+            <Route path="/docs" element={<DocsPage />} />
+            <Route path="/docs/*" element={<DocsPage />} />
           </Route>
         </Routes>
       </BrowserRouter>

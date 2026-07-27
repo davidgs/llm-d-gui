@@ -1,3 +1,6 @@
+/**
+ * Lists Helm-managed model releases in the selected namespace.
+ */
 import { useEffect, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -6,6 +9,9 @@ import { StatusBadge } from '../components/StatusBadge';
 
 interface Ctx { namespace: string }
 
+/**
+ * Lists Helm-deployed model releases in the namespace with status and delete actions.
+ */
 export function ModelsPage() {
   const { namespace } = useOutletContext<Ctx>();
   const qc = useQueryClient();

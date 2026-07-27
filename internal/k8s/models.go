@@ -9,6 +9,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
+// ModelDetail aggregates pods, deployments, events, and Helm values for one model.
 type ModelDetail struct {
 	Summary     ModelSummary       `json:"summary"`
 	Deployments []DeploymentInfo   `json:"deployments"`
@@ -17,6 +18,7 @@ type ModelDetail struct {
 	Values      map[string]any     `json:"values,omitempty"`
 }
 
+// DeploymentInfo summarizes replica readiness for a model Deployment.
 type DeploymentInfo struct {
 	Name         string `json:"name"`
 	Replicas     int32  `json:"replicas"`
@@ -24,6 +26,7 @@ type DeploymentInfo struct {
 	Available    int32  `json:"available"`
 }
 
+// PodInfo summarizes one Pod backing a model release.
 type PodInfo struct {
 	Name      string            `json:"name"`
 	Phase     string            `json:"phase"`
@@ -127,6 +130,7 @@ func labelHas(labels map[string]string, prefixOrKey string) bool {
 	return false
 }
 
+// EnrichModel loads deployments, pods, and events for a ModelSummary.
 func (c *Client) EnrichModel(ctx context.Context, namespace, name string, summary ModelSummary) (*ModelDetail, error) {
 	detail := &ModelDetail{Summary: summary}
 	selector := LabelSelectorForRelease(name)
@@ -204,6 +208,7 @@ func countReadyPods(pods *corev1.PodList) int32 {
 	return ready
 }
 
+// ListRoutingResources lists routing CRs (objectives or models) as generic maps.
 func (c *Client) ListRoutingResources(ctx context.Context, namespace string) ([]map[string]any, error) {
 	gvk := c.Registry.RoutingGVK()
 	list, err := c.ListCustomResources(ctx, gvk, namespace)
@@ -217,6 +222,7 @@ func (c *Client) ListRoutingResources(ctx context.Context, namespace string) ([]
 	return result, nil
 }
 
+// ListPoolImports lists InferencePoolImport CRs in the namespace.
 func (c *Client) ListPoolImports(ctx context.Context, namespace string) ([]map[string]any, error) {
 	list, err := c.ListCustomResources(ctx, InferencePoolImportGVK, namespace)
 	if err != nil {

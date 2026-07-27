@@ -1,3 +1,6 @@
+/**
+ * Chat / completions playground against the discovered or configured inference gateway.
+ */
 import { useEffect, useMemo, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -35,6 +38,11 @@ function splitAssistantContent(content: string): { thinking?: string; reply: str
   return { reply: content.trim() };
 }
 
+/**
+ * OpenAI-compatible chat completion playground against the cluster gateway.
+ *
+ * Discovers models from the router when possible and renders assistant replies with optional reasoning.
+ */
 export function PlaygroundPage() {
   const { namespace } = useOutletContext<Ctx>();
   const [prompt, setPrompt] = useState('How are you today?');

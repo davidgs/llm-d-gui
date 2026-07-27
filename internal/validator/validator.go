@@ -1,16 +1,19 @@
+// Package validator holds client-side checks for routing ports and rewrite rules.
 package validator
 
 import (
 	"fmt"
 )
 
+// PortAlignmentInput is the JSON body for port alignment validation.
 type PortAlignmentInput struct {
-	ServicePort   int
-	TargetPort    int
-	VLLMPort      int
-	PrefillEnabled bool
+	ServicePort    int  // Service or InferencePool listener port
+	TargetPort     int  // Pod targetPort behind the pool
+	VLLMPort       int  // vLLM container listen port
+	PrefillEnabled bool // Whether prefill disaggregation is enabled (reserved)
 }
 
+// ValidatePortAlignment returns human-readable errors when service and vLLM ports disagree.
 func ValidatePortAlignment(in PortAlignmentInput) []string {
 	var errs []string
 	if in.ServicePort > 0 && in.TargetPort > 0 && in.ServicePort != in.TargetPort {
@@ -22,16 +25,19 @@ func ValidatePortAlignment(in PortAlignmentInput) []string {
 	return errs
 }
 
+// RewriteRule describes weighted targets for one source model.
 type RewriteRule struct {
-	Model   string
-	Targets []RewriteTarget
+	Model   string          // Source model name
+	Targets []RewriteTarget // Weighted rewrite destinations
 }
 
+// RewriteTarget is one weighted destination in a RewriteRule.
 type RewriteTarget struct {
-	ModelRewrite string
-	Weight       int
+	ModelRewrite string // Destination model identifier
+	Weight       int    // Percentage weight (rules should sum to 100)
 }
 
+// ValidateRewriteRules ensures rewrite target weights sum to 100 per rule.
 func ValidateRewriteRules(rules []RewriteRule) []string {
 	var errs []string
 	totalWeight := map[string]int{}
@@ -49,6 +55,7 @@ func ValidateRewriteRules(rules []RewriteRule) []string {
 	return errs
 }
 
+// ValidateBootstrapPreflight returns errors for missing required bootstrap CRD flags.
 func ValidateBootstrapPreflight(checks map[string]bool) []string {
 	var errs []string
 	required := []string{"gateways", "inferencepools"}

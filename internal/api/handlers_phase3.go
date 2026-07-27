@@ -8,10 +8,12 @@ import (
 	"github.com/llm-d/llm-d-gui/internal/fleet"
 )
 
+// handleListClusters serves GET /api/clusters.
 func (s *Server) handleListClusters(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.fleet.List())
 }
 
+// handleRegisterCluster serves POST /api/clusters.
 func (s *Server) handleRegisterCluster(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		fleet.ClusterConfig
@@ -28,6 +30,7 @@ func (s *Server) handleRegisterCluster(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, req.ClusterConfig)
 }
 
+// handlePoolImports serves GET /api/clusters/{id}/namespaces/{namespace}/pool-imports.
 func (s *Server) handlePoolImports(w http.ResponseWriter, r *http.Request) {
 	id, ns := r.PathValue("id"), r.PathValue("namespace")
 	client, err := s.fleet.Client(r.Context(), id)
@@ -43,6 +46,7 @@ func (s *Server) handlePoolImports(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, imports)
 }
 
+// handleStartBenchmark serves POST /api/namespaces/{namespace}/benchmarks.
 func (s *Server) handleStartBenchmark(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	var req benchmark.RunRequest
@@ -59,6 +63,7 @@ func (s *Server) handleStartBenchmark(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, status)
 }
 
+// handleGetBenchmark serves GET /api/namespaces/{namespace}/benchmarks/{id}.
 func (s *Server) handleGetBenchmark(w http.ResponseWriter, r *http.Request) {
 	ns, id := r.PathValue("namespace"), r.PathValue("id")
 	status, err := s.benchmark.Refresh(r.Context(), ns, id)
@@ -73,10 +78,12 @@ func (s *Server) handleGetBenchmark(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, status)
 }
 
+// handleListBenchmarks serves GET /api/namespaces/{namespace}/benchmarks.
 func (s *Server) handleListBenchmarks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.benchmark.List())
 }
 
+// handleDrift serves GET /api/namespaces/{namespace}/models/{name}/drift.
 func (s *Server) handleDrift(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	presetID := r.URL.Query().Get("presetId")
@@ -94,6 +101,7 @@ func (s *Server) handleDrift(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, report)
 }
 
+// handleStatic serves GET / and SPA assets with index.html fallback.
 func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 	// Never SPA-fallback API routes — return JSON 404 instead of index.html.
 	if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {

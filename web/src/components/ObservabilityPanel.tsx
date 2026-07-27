@@ -1,16 +1,25 @@
+/**
+ * Prometheus KPI strip and Grafana dashboard deep-links for a namespace or host.
+ */
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api, AppConfig, NamespaceMetrics, NamespaceMetricsResponse, PodKPI } from '../services/api';
 
-interface Props {
+/** Props for {@link ObservabilityPanel}. */
+export interface ObservabilityPanelProps {
   namespace: string;
   config?: AppConfig;
-  /** When set, show aggregated KPIs for these pods (host panel). */
+  /** When set, aggregate KPIs for these pod or workload names (host panel). */
   podNames?: string[];
+  /** Reduced padding and single-column KPI grid for embedded panels. */
   compact?: boolean;
 }
 
-export function ObservabilityPanel({ namespace, config, podNames, compact }: Props) {
+/**
+ * Prometheus-backed inference KPIs, saturation badge, and Grafana dashboard links.
+ */
+export function ObservabilityPanel({ namespace, config, podNames, compact }: ObservabilityPanelProps) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   // Always fetch namespace-wide metrics so host panels share one cache and
@@ -44,8 +53,11 @@ export function ObservabilityPanel({ namespace, config, podNames, compact }: Pro
   if (!promEnabled && !hasGrafana) {
     return (
       <div className={compact ? 'text-xs text-slate-500' : 'rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs text-slate-400'}>
-        Observability not configured. Set <code className="text-slate-300">PROMETHEUS_URL</code> /{' '}
-        <code className="text-slate-300">GRAFANA_BASE_URL</code> — see{' '}
+        Observability not configured.{' '}
+        <Link className="text-blue-400 underline" to={`/settings?ns=${namespace}`}>
+          Open Settings
+        </Link>{' '}
+        to set Prometheus / Grafana URLs (live apply), or see{' '}
         <span className="text-slate-300">docs/observability.md</span>.
       </div>
     );
@@ -531,4 +543,5 @@ function withNamespace(href: string, namespace: string) {
   }
 }
 
+/** Re-export of metrics API response type for topology consumers. */
 export type { NamespaceMetricsResponse };

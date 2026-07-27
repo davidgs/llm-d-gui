@@ -1,0 +1,30 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - target:
+      kind: Deployment
+      name: llm-d-gui
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: PROMETHEUS_URL
+          # Helm may truncate "stack" → "stac"; Bootstrap wire-gui discovers the real name.
+          value: http://llm-d-kube-prometheus-stac-prometheus.llm-d-monitoring.svc:9090
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: GRAFANA_BASE_URL
+          value: http://llm-d-grafana.llm-d-monitoring.svc:80
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: GRAFANA_USER
+          value: admin
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: GRAFANA_PASSWORD
+          value: admin

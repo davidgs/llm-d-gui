@@ -1,3 +1,5 @@
+// Package topology builds a namespace-scoped graph of llm-d workloads, routing,
+// monitoring, and cluster nodes for the topology UI.
 package topology
 
 import (
@@ -15,37 +17,60 @@ import (
 	"github.com/llm-d/llm-d-gui/internal/k8s"
 )
 
-// Node kinds in the topology graph.
+// Node kinds in the topology graph (GraphNode.Kind).
 const (
+	// KindCluster is the synthetic cluster root node.
 	KindCluster       = "Cluster"
+	// KindNamespace is a Kubernetes namespace vertex.
 	KindNamespace     = "Namespace"
+	// KindNode is a cluster worker node.
 	KindNode          = "Node"
-	KindWorkload      = "Workload"      // Deployment / LWS / StatefulSet root
+	KindWorkload      = "Workload" // Deployment / LWS / StatefulSet root
+	// KindPod is a Kubernetes Pod.
 	KindPod           = "Pod"
+	// KindService is a Kubernetes Service.
 	KindService       = "Service"
+	// KindInferencePool is a GAIE InferencePool CR.
 	KindInferencePool = "InferencePool"
-	KindModel         = "Model" // logical model identity (llm-d.ai/model)
+	// KindModel is a logical model identity (llm-d.ai/model).
+	KindModel         = "Model"
+	// KindGateway is a Gateway API Gateway CR.
 	KindGateway       = "Gateway"
 )
 
-// Roles for llm-d-aware classification.
+// Roles for llm-d-aware classification (GraphNode.Role).
 const (
+	// RoleRouterEPP is an endpoint picker or embedded router.
 	RoleRouterEPP     = "router-epp"
+	// RoleModelServer serves inference (vLLM/sglang).
 	RoleModelServer   = "model-server"
+	// RolePrefill is a disaggregated prefill worker.
 	RolePrefill       = "prefill"
+	// RoleDecode is a disaggregated decode worker.
 	RoleDecode        = "decode"
+	// RoleRedis is a Redis cache pod.
 	RoleRedis         = "redis"
+	// RoleBenchmark runs load tests.
 	RoleBenchmark     = "benchmark"
+	// RolePrometheus scrapes metrics.
 	RolePrometheus    = "prometheus"
+	// RoleGrafana visualizes metrics.
 	RoleGrafana       = "grafana"
+	// RoleAlertmanager routes alerts.
 	RoleAlertmanager  = "alertmanager"
-	RoleMonitoring    = "monitoring" // generic monitoring stack piece
+	// RoleMonitoring is a generic monitoring stack component.
+	RoleMonitoring    = "monitoring"
+	// RoleNodeExporter exports node metrics.
 	RoleNodeExporter  = "node-exporter"
+	// RoleDevicePlugin is a GPU device plugin DaemonSet.
 	RoleDevicePlugin  = "device-plugin"
+	// RoleOperator is a Prometheus/Grafana operator.
 	RoleOperator      = "operator"
+	// RoleUnknown is used when classification is inconclusive.
 	RoleUnknown       = "unknown"
 )
 
+// GraphNode is one vertex in the topology graph JSON.
 type GraphNode struct {
 	ID        string            `json:"id"`
 	Kind      string            `json:"kind"`
@@ -60,6 +85,7 @@ type GraphNode struct {
 	Metadata  map[string]any    `json:"metadata,omitempty"`
 }
 
+// GraphEdge connects two GraphNode IDs with a relationship type.
 type GraphEdge struct {
 	ID     string `json:"id"`
 	Source string `json:"source"`
@@ -67,6 +93,7 @@ type GraphEdge struct {
 	Type   string `json:"type"` // runs_on | owned_by | selects | fronts | serves | routes | member_of
 }
 
+// Graph is the full topology response for a namespace (and related llm-d namespaces).
 type Graph struct {
 	Namespace  string      `json:"namespace"`            // primary / requested namespace
 	Namespaces []string    `json:"namespaces,omitempty"` // all namespaces included in the graph
@@ -76,6 +103,7 @@ type Graph struct {
 	Summary    Summary     `json:"summary"`
 }
 
+// Summary counts nodes by kind and role for dashboard badges.
 type Summary struct {
 	Models       int `json:"models"`
 	ModelServers int `json:"modelServers"`
@@ -87,14 +115,17 @@ type Summary struct {
 	Services     int `json:"services"`
 }
 
+// Builder collects Kubernetes objects into a Graph.
 type Builder struct {
 	k8s *k8s.Client
 }
 
+// NewBuilder returns a topology Builder backed by the given Kubernetes client.
 func NewBuilder(client *k8s.Client) *Builder {
 	return &Builder{k8s: client}
 }
 
+// Build constructs a Graph for namespace including related llm-d and monitoring namespaces.
 func (b *Builder) Build(ctx context.Context, namespace string) (*Graph, error) {
 	g := &Graph{
 		Namespace: namespace,

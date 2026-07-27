@@ -1,3 +1,5 @@
+// Package api implements the llm-d-gui HTTP server: JSON REST endpoints,
+// Server-Sent Events for live updates, and static SPA assets.
 package api
 
 import (
@@ -7,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/llm-d/llm-d-gui/internal/auth"
@@ -24,7 +27,9 @@ import (
 	"github.com/llm-d/llm-d-gui/internal/watch"
 )
 
+// Server wires Kubernetes, Helm, presets, auth, and observability clients into HTTP handlers.
 type Server struct {
+	mu         sync.RWMutex
 	cfg        config.Config
 	k8s        *k8s.Client
 	helm       *helm.Client
@@ -41,6 +46,7 @@ type Server struct {
 	staticFS   http.FileSystem
 }
 
+// New constructs a Server with the given dependencies and static file system for the SPA.
 func New(
 	cfg config.Config,
 	k8sClient *k8s.Client,
@@ -65,6 +71,7 @@ func New(
 	}
 }
 
+// Handler returns the root mux with all /api routes, CORS, and SPA fallback at /.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/config", s.handleConfig)
@@ -95,8 +102,20 @@ func (s *Server) Handler() http.Handler {
 
 	// Phase 2 - Bootstrap
 	mux.HandleFunc("POST /api/bootstrap/preflight", s.handleBootstrapPreflight)
+	mux.HandleFunc("POST /api/bootstrap/plan", s.handleBootstrapPlan)
 	mux.HandleFunc("POST /api/bootstrap/install", s.handleBootstrapInstall)
 	mux.HandleFunc("GET /api/bootstrap/status", s.handleBootstrapStatus)
+
+	mux.HandleFunc("GET /api/helm-values/files", s.handleListHelmValuesFiles)
+
+	// Day-2 settings
+	mux.HandleFunc("GET /api/settings", s.handleGetSettings)
+	mux.HandleFunc("PUT /api/settings/observability", s.handlePutObservabilitySettings)
+	mux.HandleFunc("POST /api/settings/observability/discover", s.handleDiscoverObservability)
+	mux.HandleFunc("PUT /api/namespaces/{namespace}/hf-token", s.handlePutHFToken)
+
+	mux.HandleFunc("GET /api/docs", s.handleListDocs)
+	mux.HandleFunc("GET /api/docs/file", s.handleGetDoc)
 
 	// Phase 2 - Routing
 	mux.HandleFunc("GET /api/namespaces/{namespace}/objectives", s.handleListObjectives)
@@ -157,12 +176,14 @@ func corsMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// writeJSON encodes v as JSON with the given HTTP status.
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// readJSON decodes the request body into v.
 func readJSON(r *http.Request, v any) error {
 	defer r.Body.Close()
 	data, err := io.ReadAll(r.Body)
@@ -172,9 +193,15 @@ func readJSON(r *http.Request, v any) error {
 	return json.Unmarshal(data, v)
 }
 
+// handleConfig serves GET /api/config (namespaces, gateway, observability URLs).
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
-	namespaces, _ := s.k8s.ListNamespaces(r.Context(), s.cfg.AllowedNamespaces)
+	s.mu.RLock()
+	allowed := s.cfg.AllowedNamespaces
 	gateway := s.cfg.GatewayEndpoint
+	disableAuth := s.cfg.DisableAuth
+	s.mu.RUnlock()
+
+	namespaces, _ := s.k8s.ListNamespaces(r.Context(), allowed)
 	// Best-effort discovery for UI display when env is unset.
 	if gateway == "" && len(namespaces) > 0 {
 		ns := "llm-d"
@@ -192,22 +219,26 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			gateway = ep
 		}
 	}
+	grafURL := s.grafana.BaseURL()
+	promURL := s.prom.BaseURL()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"namespaces":           namespaces,
-		"grafanaBaseUrl":       s.cfg.GrafanaBaseURL,
+		"grafanaBaseUrl":       grafURL,
 		"gatewayEndpoint":      gateway,
-		"prometheusUrl":        s.cfg.PrometheusURL,
+		"prometheusUrl":        promURL,
 		"prometheusEnabled":    s.prom.Enabled(),
-		"observabilityEnabled": s.prom.Enabled() || s.cfg.GrafanaBaseURL != "",
-		"disableAuth":          s.cfg.DisableAuth,
+		"observabilityEnabled": s.prom.Enabled() || grafURL != "",
+		"disableAuth":          disableAuth,
 		"grafanaDashboards":    s.grafana.DashboardLinks(r.Context(), ""),
 	})
 }
 
+// handleListPresets serves GET /api/presets.
 func (s *Server) handleListPresets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.presets.List())
 }
 
+// handleHealth serves GET /api/namespaces/{namespace}/health.
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	report, err := s.k8s.CheckHealth(r.Context(), ns, s.cfg.InfraReleaseName)
@@ -218,6 +249,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, report)
 }
 
+// handleListModels serves GET /api/namespaces/{namespace}/models.
 func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	seen := map[string]bool{}
@@ -256,6 +288,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, models)
 }
 
+// handleGetModel serves GET /api/namespaces/{namespace}/models/{name}.
 func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	rel, err := s.helm.GetRelease(r.Context(), ns, name)
@@ -274,6 +307,7 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, detail)
 }
 
+// handleDeployModel serves POST /api/namespaces/{namespace}/models (Helm install/upgrade).
 func (s *Server) handleDeployModel(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	if err := s.auth.EnsureAuthorized(r.Context(), r, "create", "apps", "v1", "deployments", ns, ""); err != nil {
@@ -311,6 +345,7 @@ func (s *Server) handleDeployModel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"release": rel.Name, "status": rel.Info.Status})
 }
 
+// handleDeleteModel serves DELETE /api/namespaces/{namespace}/models/{name}.
 func (s *Server) handleDeleteModel(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	if err := s.auth.EnsureAuthorized(r.Context(), r, "delete", "apps", "v1", "deployments", ns, name); err != nil {
@@ -324,6 +359,7 @@ func (s *Server) handleDeleteModel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
+// handleGetModelServerModel serves GET /api/namespaces/{namespace}/model-servers/{name}/model.
 func (s *Server) handleGetModelServerModel(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	depName, err := s.k8s.ResolveModelServerDeployment(r.Context(), ns, name)
@@ -339,6 +375,7 @@ func (s *Server) handleGetModelServerModel(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, settings)
 }
 
+// handleChangeModelServer serves PUT /api/namespaces/{namespace}/model-servers/{name}/model.
 func (s *Server) handleChangeModelServer(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	if err := s.auth.EnsureAuthorized(r.Context(), r, "update", "apps", "v1", "deployments", ns, name); err != nil {
@@ -374,6 +411,7 @@ func (s *Server) handleChangeModelServer(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+// handleCheckHFModelAccess serves GET /api/namespaces/{namespace}/hf/access?modelUri=.
 func (s *Server) handleCheckHFModelAccess(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	uri := r.URL.Query().Get("modelUri")
@@ -389,6 +427,7 @@ func (s *Server) handleCheckHFModelAccess(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, res)
 }
 
+// handleModelEvents serves GET /api/namespaces/{namespace}/models/{name}/events.
 func (s *Server) handleModelEvents(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	events, err := s.k8s.ListEvents(r.Context(), ns, "involvedObject.name="+name)
@@ -399,16 +438,19 @@ func (s *Server) handleModelEvents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, events.Items)
 }
 
+// handlePodLogs serves GET /api/namespaces/{namespace}/models/{name}/pods/{pod}/logs.
 func (s *Server) handlePodLogs(w http.ResponseWriter, r *http.Request) {
 	ns, _, pod := r.PathValue("namespace"), r.PathValue("name"), r.PathValue("pod")
 	s.writePodLogs(w, r, ns, pod)
 }
 
+// handleNamespacePodLogs serves GET /api/namespaces/{namespace}/pods/{pod}/logs.
 func (s *Server) handleNamespacePodLogs(w http.ResponseWriter, r *http.Request) {
 	ns, pod := r.PathValue("namespace"), r.PathValue("pod")
 	s.writePodLogs(w, r, ns, pod)
 }
 
+// writePodLogs streams container logs for query params container, tail, and previous.
 func (s *Server) writePodLogs(w http.ResponseWriter, r *http.Request, ns, pod string) {
 	container := r.URL.Query().Get("container")
 	previous := r.URL.Query().Get("previous") == "true" || r.URL.Query().Get("previous") == "1"
@@ -436,6 +478,7 @@ func (s *Server) writePodLogs(w http.ResponseWriter, r *http.Request, ns, pod st
 	writeJSON(w, http.StatusOK, map[string]any{"logs": logs, "pod": pod, "previous": previous})
 }
 
+// handleListPools serves GET /api/namespaces/{namespace}/pools.
 func (s *Server) handleListPools(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	list, err := s.k8s.ListCustomResources(r.Context(), k8s.InferencePoolGVK, ns)
@@ -446,6 +489,7 @@ func (s *Server) handleListPools(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list.Items)
 }
 
+// handleListRouting serves GET /api/namespaces/{namespace}/routing.
 func (s *Server) handleListRouting(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	resources, err := s.k8s.ListRoutingResources(r.Context(), ns)
@@ -456,6 +500,7 @@ func (s *Server) handleListRouting(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resources)
 }
 
+// resolveInferenceEndpoint returns the OpenAI-compatible gateway base URL for a namespace.
 func (s *Server) resolveInferenceEndpoint(r *http.Request, namespace string) (string, error) {
 	if s.cfg.GatewayEndpoint != "" {
 		return strings.TrimRight(s.cfg.GatewayEndpoint, "/"), nil
@@ -467,6 +512,7 @@ func (s *Server) resolveInferenceEndpoint(r *http.Request, namespace string) (st
 	return strings.TrimRight(ep, "/"), nil
 }
 
+// handleInferenceTest serves POST /api/namespaces/{namespace}/inference/test (proxies chat/completions).
 func (s *Server) handleInferenceTest(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	endpoint, err := s.resolveInferenceEndpoint(r, ns)
@@ -498,6 +544,7 @@ func (s *Server) handleInferenceTest(w http.ResponseWriter, r *http.Request) {
 	w.Write(data)
 }
 
+// handleInferenceModels serves GET /api/namespaces/{namespace}/inference/models (proxies /v1/models).
 func (s *Server) handleInferenceModels(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	endpoint, err := s.resolveInferenceEndpoint(r, ns)
@@ -524,14 +571,17 @@ func (s *Server) handleInferenceModels(w http.ResponseWriter, r *http.Request) {
 	w.Write(data)
 }
 
+// handleSSEModels serves GET /api/sse/namespaces/{namespace}/models.
 func (s *Server) handleSSEModels(w http.ResponseWriter, r *http.Request) {
 	s.watch.ServeModels(w, r, r.PathValue("namespace"))
 }
 
+// handleSSEModelDetail serves GET /api/sse/namespaces/{namespace}/models/{name}.
 func (s *Server) handleSSEModelDetail(w http.ResponseWriter, r *http.Request) {
 	s.watch.ServePodWatch(w, r, r.PathValue("namespace"), r.PathValue("name"))
 }
 
+// handleTopology serves GET /api/namespaces/{namespace}/topology.
 func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	if s.topology == nil {

@@ -1,128 +1,142 @@
 # llm-d-gui
 
-Web-based management console for llm-d clusters. Deploy models from presets, explore fleet topology, monitor health and KPIs, manage routing, bootstrap infrastructure, and run benchmarks.
+Web-based management console for **llm-d on GPU Kubernetes**. Deploy models from
+presets, bootstrap the llm-d platform on an existing cluster, explore fleet
+topology, monitor health and KPIs, manage routing, and run benchmarks.
+
+**Primary target:** enterprise / datacenter Kubernetes (EKS, GKE, AKS, OpenShift,
+bare-metal GPU racks) with nodes already joined.  
+**Lab note:** Pi / Jetson / Nano setups are a [reference lab](docs/remote-host.md)
+only — not the product default.
+
+## Complete path (day-0 → day-2)
+
+```text
+1. Kubernetes cluster with worker nodes (GPU optional)
+2. kubectl apply -k manifests/kustomize/base/   # install this GUI
+3. Open the UI → Bootstrap → Platform install
+4. Guided first model (or Deploy page)
+5. Operate: Topology, Playground, Routing, Observability
+```
+
+Details: [docs/deploy-enterprise.md](docs/deploy-enterprise.md).
 
 ## Architecture
 
 - **Backend**: Go REST API + SSE watch hub over Kubernetes and Helm
 - **Frontend**: React + Vite + TanStack Query + Tailwind CSS
-- **Deployment**: Single binary/container serving the API and static SPA (`web/dist`)
-
-Living docs:
+- **Deployment**: Single container serving API + static SPA (in-cluster by default)
 
 | Doc | Purpose |
 |-----|---------|
-| [docs/architecture.md](docs/architecture.md) | Current components, UI routes, API surface |
+| [docs/deploy-enterprise.md](docs/deploy-enterprise.md) | **Start here** — in-cluster install & Bootstrap |
+| [docs/architecture.md](docs/architecture.md) | Components, UI routes, API surface |
 | [docs/observability.md](docs/observability.md) | Prometheus KPIs + Grafana deep links |
 | [docs/testing.md](docs/testing.md) | Unit tests + GitHub Actions CI |
-| [docs/remote-host.md](docs/remote-host.md) | `llm-d-host` development / deploy notes |
-| [docs/llm-d-gui-phased-architecture.md](docs/llm-d-gui-phased-architecture.md) | Phased plan + implementation status |
-| [docs/llm-d-gui-feasibility.md](docs/llm-d-gui-feasibility.md) | Original feasibility study (historical) |
+| [docs/lab-rebuild.md](docs/lab-rebuild.md) | Tear down / rebuild a lab cluster via Bootstrap |
+| [docs/remote-host.md](docs/remote-host.md) | Lab host (`llm-d-host`) only |
+| [docs/llm-d-gui-phased-architecture.md](docs/llm-d-gui-phased-architecture.md) | Phased plan + status |
+| [docs/api/http.md](docs/api/http.md) | HTTP REST/SSE API reference (generated) |
+| [docs/api/openapi.yaml](docs/api/openapi.yaml) | OpenAPI 3.0 for the Go server |
 
-## Quick Start
-
-### Development
-
-```bash
-# Backend (requires kubeconfig or in-cluster config)
-make dev-backend
-
-# Frontend (proxies /api to localhost:8080)
-make dev-frontend
-```
-
-Default UI home is **Topology** (`/topology`). Namespace is selected in the sidebar (`?ns=`).
-
-### Build
+## Generating API docs
 
 ```bash
-make build
+make docs-http      # HTTP OpenAPI + Markdown → docs/api/
+make docs-go        # Go package godoc → docs/api/go/
+make docs-go-serve  # Interactive pkgsite on :6060
+make docs-web       # Frontend TypeDoc → docs/api/web/
+make docs           # all of the above (except pkgsite serve)
 ```
 
-### Test & CI
+## Quick Start (enterprise)
 
-```bash
-make test          # Go + frontend unit tests
-make check         # local CI parity (vet, tests, typecheck, build, kustomize)
-```
+### Prerequisites
 
-GitHub Actions runs on pushes/PRs to `main`/`master` (Go, web, manifests, Docker build). See [docs/testing.md](docs/testing.md).
+- Kubernetes 1.28+ with `kubectl` access (cluster-admin for Bootstrap)
+- Worker nodes joined (GPU nodes recommended; CPU-sim preset works without GPUs)
+- Optional: NVIDIA drivers already on GPU nodes (device plugin can be installed by Bootstrap)
 
-### Deploy to Kubernetes
+### Install the GUI in-cluster
+
+Image: `ghcr.io/davidgs/llm-d-gui:latest` (published on merge to `main`).
+For lab hosts without a pullable image, use [lab-rebuild.md](docs/lab-rebuild.md)
+out-of-cluster.
 
 ```bash
 kubectl apply -k manifests/kustomize/base/
+
+# Optional: wire Prometheus/Grafana service URLs once observability exists
+kubectl apply -k manifests/kustomize/overlays/observability-wired/
+
+# Optional: Ingress (edit host first)
+# kubectl apply -k manifests/kustomize/overlays/ingress/
 ```
 
-### Environment Variables
+Port-forward for a quick try:
+
+```bash
+kubectl -n llm-d-gui port-forward svc/llm-d-gui 8080:80
+# open http://127.0.0.1:8080
+```
+
+Then open **Bootstrap**, run preflight, install the platform, and deploy a first model.
+
+### Local development
+
+```bash
+make dev-backend    # Go API :8080 (needs kubeconfig)
+make dev-frontend   # Vite :5173
+make build          # bin/llm-d-gui + web/dist
+make test           # Go + Vitest
+make check          # CI-parity local gate
+```
+
+## Environment Variables
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PORT` | `8080` | HTTP listen port |
-| `APP_DISABLE_AUTH` | `true` | Disable SAR auth (dev mode) |
-| `USERID_HEADER` | `X-Forwarded-User` | User identity header when auth is enabled |
+| `APP_DISABLE_AUTH` | `true` | Disable SAR auth (dev only; set `false` in-cluster) |
+| `USERID_HEADER` | `X-Forwarded-User` | User identity when auth is enabled |
 | `PRESETS_DIR` | `presets/v1` | Preset bundle directory |
 | `ALLOWED_NAMESPACES` | all | Comma-separated namespace allowlist |
 | `PROMETHEUS_URL` | | Prometheus base URL for KPI queries |
 | `GRAFANA_BASE_URL` | | Grafana base URL for dashboard links |
-| `GRAFANA_USER` | `admin` | Grafana API user (dashboard UID discovery) |
+| `GRAFANA_USER` | `admin` | Grafana API user (UID discovery) |
 | `GRAFANA_PASSWORD` | `admin` | Grafana API password |
 | `GATEWAY_ENDPOINT` | | Inference gateway URL for playground |
-| `KUBECONFIG` | | Path to kubeconfig file |
-| `WEB_DIST_DIR` | `web/dist` | Optional override for static SPA directory |
+| `BOOTSTRAP_STATUS_NAMESPACE` | `llm-d-gui` | ConfigMap namespace for Bootstrap status |
+| `KUBECONFIG` | | Path to kubeconfig (out-of-cluster) |
+| `WEB_DIST_DIR` | `web/dist` | Static SPA directory |
 | `CLUSTERS_CONFIG_DIR` | `data/clusters` | Multi-cluster registration store |
-
-On `llm-d-host`, prefer `scripts/start-gui.sh` (wires Prom/Grafana and restarts the process). See [docs/remote-host.md](docs/remote-host.md).
+| `DOCS_DIR` | `docs` | Documentation root for in-GUI Docs page |
+| `HELM_VALUES_DIRS` | `./helm-values:/root:/helm-values` | Colon-separated roots for custom Helm values files (Bootstrap / Deploy). Rejects paths outside these dirs. Mount a ConfigMap/PVC at `/helm-values` in-cluster. |
 
 ## UI
 
 | Route | Purpose |
 |-------|---------|
-| `/topology` | Fleet map + full graph (default home); multi-namespace inference + observability |
+| `/topology` | Fleet map + full graph (default home) |
+| `/bootstrap` | Platform Bootstrap wizard + first model |
+| `/settings` | Day-2 HF token + Prometheus/Grafana (live apply) |
 | `/models` | Deployed model list / detail |
 | `/deploy` | Deploy from presets |
 | `/routing` | Objectives, rewrites, pools |
-| `/bootstrap` | Install / preflight llm-d-infra |
 | `/clusters` | Multi-cluster registration |
 | `/benchmarks` | Benchmark jobs |
 | `/playground` | Chat / completions against the gateway |
 | `/yaml` | YAML studio |
-
-The header health bar shows cluster health, curated Prometheus KPIs (when configured), and Grafana dashboard links.
+| `/docs` | In-app documentation browser |
 
 ## Observability
 
-llm-d-gui deep-links to llm-d Grafana dashboards and shows curated Prometheus KPIs (running / waiting / KV cache) in the health header and Topology host panel.
-
-See [docs/observability.md](docs/observability.md) and apply scrape targets with:
+Deep links to Grafana plus curated Prometheus KPIs. Prefer ClusterIP/Ingress URLs
+in-cluster. See [docs/observability.md](docs/observability.md).
 
 ```bash
 kubectl apply -k manifests/observability/
 ```
-
-## Topology
-
-`GET /api/namespaces/{ns}/topology` builds a graph across the selected namespace and related companions (`llm-d*`, `nvidia-device-plugin`, monitoring stacks labeled as part of llm-d).
-
-Fleet map columns: **Entry/router → Model servers → Models → Observability/platform**. Dragged card positions persist in the browser (`localStorage`) per namespace; **Reset layout** restores the default. Edges include inference flow (`fronts`, `selects`, `serves`) and monitoring relationships (`scrapes`, `visualizes`, `notifies`, `manages`).
-
-## API Overview
-
-- `GET /api/config` — runtime configuration, namespaces, Grafana links
-- `GET /api/presets` — available deployment presets
-- `GET /api/namespaces/{ns}/health` — cluster health
-- `GET /api/namespaces/{ns}/metrics` — Prometheus KPIs + Grafana links
-- `GET /api/namespaces/{ns}/topology` — fleet topology graph
-- `GET/POST/DELETE /api/namespaces/{ns}/models` — model lifecycle
-- `PUT /api/namespaces/{ns}/model-servers/{name}/model` — change model on a server
-- `GET /api/sse/namespaces/{ns}/models` — live model status stream
-- `POST /api/namespaces/{ns}/inference/test` — playground proxy
-- `POST /api/bootstrap/install` — install llm-d-infra
-- `GET/POST/PUT/DELETE /api/namespaces/{ns}/objectives` — routing objectives
-- `GET/POST /api/clusters` — multi-cluster registration
-- `POST /api/namespaces/{ns}/benchmarks` — start benchmark run
-
-Full route list: [docs/architecture.md](docs/architecture.md).
 
 ## Presets
 
@@ -131,8 +145,8 @@ Full route list: [docs/architecture.md](docs/architecture.md).
 | `optimized-baseline-nvidia` | Prefix-cache + load-aware routing |
 | `standalone-gpu` | Single decode pool |
 | `pd-disaggregation-nvidia` | Prefill/decode with NIXL |
-| `cpu-sim` | CPU simulator for dev |
-| `wide-ep-lws` | Multi-node MoE wide EP |
+| `cpu-sim` | CPU simulator (no GPU) |
+| `wide-ep-lws` | Multi-node MoE wide EP (requires LWS) |
 
 ## License
 

@@ -136,6 +136,7 @@ func (c *Client) CheckHFModelAccess(ctx context.Context, namespace, modelURI str
 	return out, nil
 }
 
+// HFAccessResult summarizes a Hugging Face gated-model access probe.
 type HFAccessResult struct {
 	Repo       string `json:"repo,omitempty"`
 	SecretName string `json:"secretName,omitempty"`

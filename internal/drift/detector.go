@@ -1,3 +1,4 @@
+// Package drift compares live Helm release values against preset defaults.
 package drift
 
 import (
@@ -9,6 +10,7 @@ import (
 	"github.com/llm-d/llm-d-gui/internal/presets"
 )
 
+// DriftReport lists differences between expected preset values and a release.
 type DriftReport struct {
 	ReleaseName string         `json:"releaseName"`
 	PresetID    string         `json:"presetId"`
@@ -18,15 +20,18 @@ type DriftReport struct {
 	Expected    map[string]any `json:"expected,omitempty"`
 }
 
+// Detector compares Helm values to preset bundles.
 type Detector struct {
 	helm   *helm.Client
 	presets *presets.Engine
 }
 
+// New constructs a Detector with Helm and preset engines.
 func New(helmClient *helm.Client, presetEngine *presets.Engine) *Detector {
 	return &Detector{helm: helmClient, presets: presetEngine}
 }
 
+// Detect loads release values and diffs them against the preset identified by presetID.
 func (d *Detector) Detect(ctx context.Context, namespace, releaseName, presetID string) (*DriftReport, error) {
 	current, err := d.helm.GetReleaseValues(ctx, namespace, releaseName)
 	if err != nil {

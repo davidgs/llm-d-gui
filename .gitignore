@@ -1,6 +1,8 @@
 bin/
 web/node_modules/
 web/dist/
+docs/api/web/
+docs/api/go/
 data/
 *.kubeconfig
 .DS_Store

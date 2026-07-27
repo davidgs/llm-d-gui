@@ -1,4 +1,8 @@
-interface Props { status: string }
+/** Props for {@link StatusBadge}. */
+export interface StatusBadgeProps {
+  /** Status token from the API or workload (e.g. `Ready`, `warning`). */
+  status: string;
+}
 
 const colors: Record<string, string> = {
   ready: 'bg-green-900 text-green-300',
@@ -23,7 +27,10 @@ const colors: Record<string, string> = {
   CreateContainerConfigError: 'bg-red-900 text-red-300',
 };
 
-export function StatusBadge({ status }: Props) {
+/**
+ * Colored pill label for Kubernetes or health status strings.
+ */
+export function StatusBadge({ status }: StatusBadgeProps) {
   const cls = colors[status] || 'bg-slate-800 text-slate-300';
   return (
     <span className={`px-2 py-0.5 rounded text-xs font-medium ${cls}`}>

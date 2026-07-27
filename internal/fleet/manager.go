@@ -1,3 +1,4 @@
+// Package fleet registers additional kubeconfigs and resolves per-cluster k8s clients.
 package fleet
 
 import (
@@ -11,6 +12,7 @@ import (
 	"github.com/llm-d/llm-d-gui/internal/k8s"
 )
 
+// ClusterConfig describes a registered fleet cluster (kubeconfig stored on disk).
 type ClusterConfig struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -18,6 +20,7 @@ type ClusterConfig struct {
 	Kubeconfig  string `json:"-"`
 }
 
+// Manager persists cluster registrations and caches Kubernetes clients.
 type Manager struct {
 	dir      string
 	mu       sync.RWMutex
@@ -25,6 +28,7 @@ type Manager struct {
 	clients  map[string]*k8s.Client
 }
 
+// NewManager loads existing cluster JSON files from dir and creates the directory if needed.
 func NewManager(dir string) (*Manager, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
@@ -51,6 +55,7 @@ func NewManager(dir string) (*Manager, error) {
 	return m, nil
 }
 
+// List returns registered clusters without kubeconfig paths.
 func (m *Manager) List() []ClusterConfig {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -61,6 +66,7 @@ func (m *Manager) List() []ClusterConfig {
 	return list
 }
 
+// Register saves cluster metadata and kubeconfig, then connects a Kubernetes client.
 func (m *Manager) Register(cfg ClusterConfig, kubeconfigContent string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -83,6 +89,7 @@ func (m *Manager) Register(cfg ClusterConfig, kubeconfigContent string) error {
 	return nil
 }
 
+// Client returns a connected k8s.Client for the given cluster ID.
 func (m *Manager) Client(ctx context.Context, id string) (*k8s.Client, error) {
 	m.mu.RLock()
 	client, ok := m.clients[id]

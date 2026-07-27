@@ -5,6 +5,7 @@
   "wellLitPath": "wide-ep-lws",
   "accelerator": "nvidia",
   "requiresGpu": true,
+  "requiresLws": true,
   "supportsPd": false,
   "requiredSecrets": ["llm-d-hf-token"],
   "defaultModel": "deepseek-ai/DeepSeek-R1"

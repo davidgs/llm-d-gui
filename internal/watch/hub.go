@@ -1,3 +1,4 @@
+// Package watch publishes Server-Sent Events for Helm releases and Pod watches.
 package watch
 
 import (
@@ -15,21 +16,29 @@ import (
 	"github.com/llm-d/llm-d-gui/internal/helm"
 )
 
+// EventType labels an SSE payload (Kubernetes watch types plus INITIAL).
 type EventType string
 
 const (
+	// EventInitial is sent once with the current Helm release list.
 	EventInitial  EventType = "INITIAL"
+	// EventAdded mirrors watch.Added.
 	EventAdded    EventType = "ADDED"
+	// EventModified mirrors watch.Modified.
 	EventModified EventType = "MODIFIED"
+	// EventDeleted mirrors watch.Deleted.
 	EventDeleted  EventType = "DELETED"
+	// EventError mirrors watch.Error.
 	EventError    EventType = "ERROR"
 )
 
+// SSEEvent is one JSON event on the SSE wire.
 type SSEEvent struct {
 	Type EventType   `json:"type"`
 	Data interface{} `json:"data"`
 }
 
+// Hub fans out SSE events to subscribers keyed by namespace and resource.
 type Hub struct {
 	mu       sync.RWMutex
 	clients  map[string]map[chan SSEEvent]struct{}
@@ -37,6 +46,7 @@ type Hub struct {
 	clientset kubernetes.Interface
 }
 
+// NewHub constructs an SSE hub with Helm and Kubernetes clients.
 func NewHub(helmClient *helm.Client, clientset kubernetes.Interface) *Hub {
 	return &Hub{
 		clients:   map[string]map[chan SSEEvent]struct{}{},
@@ -49,6 +59,7 @@ func (h *Hub) key(namespace, resource string) string {
 	return fmt.Sprintf("%s/%s", namespace, resource)
 }
 
+// Subscribe registers a buffered channel for events on namespace/resource; cancel unsubscribes.
 func (h *Hub) Subscribe(namespace, resource string) (<-chan SSEEvent, func()) {
 	ch := make(chan SSEEvent, 16)
 	key := h.key(namespace, resource)
@@ -68,6 +79,7 @@ func (h *Hub) Subscribe(namespace, resource string) (<-chan SSEEvent, func()) {
 	return ch, cancel
 }
 
+// Publish delivers an event to all subscribers for namespace/resource (drops if buffer full).
 func (h *Hub) Publish(namespace, resource string, event SSEEvent) {
 	key := h.key(namespace, resource)
 	h.mu.RLock()
@@ -80,6 +92,7 @@ func (h *Hub) Publish(namespace, resource string, event SSEEvent) {
 	}
 }
 
+// ServeModels handles GET /api/sse/namespaces/{namespace}/models.
 func (h *Hub) ServeModels(w http.ResponseWriter, r *http.Request, namespace string) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -122,6 +135,7 @@ func (h *Hub) ServeModels(w http.ResponseWriter, r *http.Request, namespace stri
 	}
 }
 
+// WatchPods forwards Kubernetes Pod watch events to subscribers for labelSelector.
 func (h *Hub) WatchPods(ctx context.Context, namespace, labelSelector string) {
 	watcher, err := h.clientset.CoreV1().Pods(namespace).Watch(ctx, metav1.ListOptions{
 		LabelSelector: labelSelector,
@@ -138,6 +152,7 @@ func (h *Hub) WatchPods(ctx context.Context, namespace, labelSelector string) {
 	}
 }
 
+// ServePodWatch handles GET /api/sse/namespaces/{namespace}/models/{name} (pod watch for a release).
 func (h *Hub) ServePodWatch(w http.ResponseWriter, r *http.Request, namespace, releaseName string) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -172,6 +187,7 @@ func (h *Hub) ServePodWatch(w http.ResponseWriter, r *http.Request, namespace, r
 	}
 }
 
+// MapWatchType converts client-go watch.EventType to EventType.
 func MapWatchType(t watch.EventType) EventType {
 	switch t {
 	case watch.Added:

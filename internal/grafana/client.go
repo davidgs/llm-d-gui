@@ -1,3 +1,4 @@
+// Package grafana resolves Grafana dashboard UIDs and builds deep links for the observability UI.
 package grafana
 
 import (
@@ -12,11 +13,14 @@ import (
 	"time"
 )
 
+// Client calls the Grafana HTTP API and caches dashboard UID lookups.
 type Client struct {
+	http *http.Client
+
+	cfgMu    sync.RWMutex
 	baseURL  string
 	user     string
 	password string
-	http     *http.Client
 
 	mu       sync.Mutex
 	cache    map[string]string // key -> uid
@@ -24,6 +28,7 @@ type Client struct {
 	cacheTTL time.Duration
 }
 
+// New returns a Grafana client for baseURL with optional basic-auth credentials.
 func New(baseURL, user, password string) *Client {
 	return &Client{
 		baseURL:  strings.TrimRight(baseURL, "/"),
@@ -34,13 +39,57 @@ func New(baseURL, user, password string) *Client {
 	}
 }
 
+// Configure updates Grafana connection settings at runtime (live apply).
+// Empty user/password arguments leave the previous credentials unchanged.
+func (c *Client) Configure(baseURL, user, password string) {
+	if c == nil {
+		return
+	}
+	c.cfgMu.Lock()
+	c.baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if strings.TrimSpace(user) != "" {
+		c.user = user
+	}
+	if password != "" {
+		c.password = password
+	}
+	c.cfgMu.Unlock()
+
+	c.mu.Lock()
+	c.cache = nil
+	c.cacheAt = time.Time{}
+	c.mu.Unlock()
+}
+
+// BaseURL returns the configured Grafana server URL without a trailing slash.
+func (c *Client) BaseURL() string {
+	if c == nil {
+		return ""
+	}
+	c.cfgMu.RLock()
+	defer c.cfgMu.RUnlock()
+	return c.baseURL
+}
+
+// User returns the basic-auth username used for Grafana API requests.
+func (c *Client) User() string {
+	if c == nil {
+		return ""
+	}
+	c.cfgMu.RLock()
+	defer c.cfgMu.RUnlock()
+	return c.user
+}
+
+// Enabled reports whether a non-empty Grafana base URL is configured.
 func (c *Client) Enabled() bool {
-	return c != nil && c.baseURL != ""
+	return c != nil && c.BaseURL() != ""
 }
 
 // DashboardLinks returns deep links keyed for the GUI. Resolves real Grafana UIDs when possible.
 func (c *Client) DashboardLinks(ctx context.Context, namespace string) map[string]string {
-	if !c.Enabled() {
+	base := c.BaseURL()
+	if base == "" {
 		return map[string]string{}
 	}
 	uids := c.resolveUIDs(ctx)
@@ -65,7 +114,7 @@ func (c *Client) DashboardLinks(ctx context.Context, namespace string) map[strin
 		if uid == "" {
 			uid = slug
 		}
-		out[key] = fmt.Sprintf("%s/d/%s/%s%s", c.baseURL, uid, slug, qs)
+		out[key] = fmt.Sprintf("%s/d/%s/%s%s", base, uid, slug, qs)
 	}
 	return out
 }
@@ -116,13 +165,18 @@ type searchHit struct {
 }
 
 func (c *Client) search(ctx context.Context) ([]searchHit, error) {
-	u := c.baseURL + "/api/search?type=dash-db&query=llm-d"
+	c.cfgMu.RLock()
+	base := c.baseURL
+	user := c.user
+	password := c.password
+	c.cfgMu.RUnlock()
+	u := base + "/api/search?type=dash-db&query=llm-d"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}
-	if c.user != "" {
-		req.SetBasicAuth(c.user, c.password)
+	if user != "" {
+		req.SetBasicAuth(user, password)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

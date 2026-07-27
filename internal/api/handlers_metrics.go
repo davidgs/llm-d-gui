@@ -5,6 +5,7 @@ import (
 	"strings"
 )
 
+// handleNamespaceMetrics serves GET /api/namespaces/{namespace}/metrics.
 func (s *Server) handleNamespaceMetrics(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	var pods []string

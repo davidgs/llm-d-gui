@@ -1,5 +1,11 @@
+/**
+ * Topology fleet map and full-graph views for cluster discovery and host detail.
+ *
+ * The fleet map supports a draggable canvas, resizable details panel, and
+ * per-host observability / model-change controls.
+ */
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, AppConfig, TopologyEdge, TopologyGraph, TopologyNode } from '../services/api';
 import { StatusBadge } from '../components/StatusBadge';
@@ -18,8 +24,10 @@ import {
   type Pos,
 } from '../lib/fleetLayout';
 
+/** Outlet context from {@link Layout}: selected namespace and live app config. */
 interface Ctx { namespace: string; config?: AppConfig }
 
+/** Aggregated host card shown on the fleet map and details panel. */
 interface HostCard {
   id: string;
   name: string;
@@ -176,15 +184,25 @@ function deriveHosts(graph: TopologyGraph): HostCard[] {
       const hasRouter = significant.some(isRouterRole);
       const hasServer = significant.some(isServerRole);
       const hasMonitoring = significant.some(isMonitoringRole);
+
+      // Prefer explicit node labels (llm-d.ai/role) over whatever happened to
+      // schedule here — e.g. Grafana on a Jetson must not rebrand it Observability.
+      const labelRole = (node.labels?.['llm-d.ai/role'] || '').toLowerCase();
       let primaryRole: HostCard['primaryRole'] = 'idle';
-      const cats = [hasRouter, hasServer, hasMonitoring].filter(Boolean).length;
-      if (cats > 1) primaryRole = 'mixed';
-      else if (hasRouter) primaryRole = 'router';
-      else if (hasServer) primaryRole = 'model-server';
-      else if (hasMonitoring) primaryRole = 'monitoring';
+      if (labelRole === 'router' || labelRole === 'gateway') {
+        primaryRole = hasServer ? 'mixed' : 'router';
+      } else if (labelRole === 'model-server' || labelRole === 'prefill' || labelRole === 'decode') {
+        // Node purpose is model serving even if monitoring accidentally scheduled here.
+        primaryRole = hasRouter ? 'mixed' : 'model-server';
+      } else {
+        const cats = [hasRouter, hasServer, hasMonitoring].filter(Boolean).length;
+        if (cats > 1) primaryRole = 'mixed';
+        else if (hasRouter) primaryRole = 'router';
+        else if (hasServer) primaryRole = 'model-server';
+        else if (hasMonitoring) primaryRole = 'monitoring';
+      }
 
       const nodeRoles = (node.metadata?.roles as string[] | undefined) || [];
-      const labelRole = node.labels?.['llm-d.ai/role'];
       const roles = [...new Set([
         ...roleSet,
         ...nodeRoles,
@@ -250,15 +268,20 @@ function workloadHealthy(w: HostCard['workloads'][number]): boolean {
   return ready > 0 || (total === 0 && w.podStatus === 'Ready');
 }
 
+function significantWorkloads(workloads: HostCard['workloads']) {
+  return workloads.filter((w) => w.role && !ACCESSORY_ROLES.has(w.role));
+}
+
 function hostServingStatus(host: HostCard): string {
-  if (host.primaryRole === 'idle' || host.workloads.length === 0) {
-    return host.nodeStatus || 'Idle';
+  const sig = significantWorkloads(host.workloads);
+  if (sig.length === 0) {
+    return host.nodeStatus === 'Ready' ? 'Idle' : (host.nodeStatus || 'Idle');
   }
-  if (host.workloads.every(workloadHealthy)) return 'Ready';
-  if (host.workloads.some((w) => FAIL_STATUSES.has(w.podStatus || '') || FAIL_STATUSES.has(w.reason || ''))) {
+  if (sig.every(workloadHealthy)) return 'Ready';
+  if (sig.some((w) => FAIL_STATUSES.has(w.podStatus || '') || FAIL_STATUSES.has(w.reason || ''))) {
     return 'Failed';
   }
-  if (host.workloads.some((w) => {
+  if (sig.some((w) => {
     const { ready, total } = parseReady(w.podReady);
     return total > 0 && ready === 0;
   })) {
@@ -268,12 +291,24 @@ function hostServingStatus(host: HostCard): string {
 }
 
 function footerTone(host: HostCard): { bg: string; label: string } {
-  const readyHint = host.workloads.map((w) => w.podReady).filter(Boolean)[0];
+  const sig = significantWorkloads(host.workloads);
+  const readyHint = sig.map((w) => w.podReady).filter(Boolean)[0];
   const status = host.status || hostServingStatus(host);
-  if (host.primaryRole === 'idle') return { bg: 'bg-slate-700', label: 'Idle' };
+
+  // Device plugin / node-exporter alone is not an llm-d deployment.
+  if (sig.length === 0) {
+    if (host.primaryRole === 'model-server') {
+      return { bg: 'bg-slate-700', label: 'Capacity · idle (no model server)' };
+    }
+    if (host.primaryRole === 'router') {
+      return { bg: 'bg-slate-700', label: 'Capacity · idle (no router)' };
+    }
+    return { bg: 'bg-slate-700', label: host.nodeStatus === 'Ready' ? 'Node · Ready' : 'Idle' };
+  }
+
   if (status === 'Failed') {
-    const reason = host.workloads.find((w) => FAIL_STATUSES.has(w.podStatus || '') || w.reason)?.podStatus
-      || host.workloads.find((w) => w.reason)?.reason
+    const reason = sig.find((w) => FAIL_STATUSES.has(w.podStatus || '') || w.reason)?.podStatus
+      || sig.find((w) => w.reason)?.reason
       || 'Error';
     return { bg: 'bg-red-700', label: `Failed · ${reason}${readyHint ? ` · ${readyHint}` : ''}` };
   }
@@ -343,6 +378,13 @@ function defaultLayout(cards: CanvasCard[]): Record<string, Pos> {
   return pos;
 }
 
+/**
+ * Builds fleet-map canvas cards and Bezier links from a topology graph.
+ *
+ * @param graph - Cluster topology from the API.
+ * @param namespace - Active namespace for synthesized model node IDs.
+ * @returns Cards, inter-card links, and derived host summaries for the details panel.
+ */
 function buildCanvas(graph: TopologyGraph, namespace: string) {
   const hosts = deriveHosts(graph);
   const poolNodes = graph.nodes.filter((n) => n.kind === 'InferencePool');
@@ -431,16 +473,34 @@ function buildCanvas(graph: TopologyGraph, namespace: string) {
       links.push({ id: `${r.id}->${p.id}`, source: r.id, target: p.id, label: 'fronts', color: '#a78bfa' });
     }
   }
-  const sources = pools.length > 0 ? pools : routers;
-  for (const src of sources) {
-    for (const s of servers) {
-      links.push({
-        id: `${src.id}->${s.id}:selects`,
-        source: src.id,
-        target: s.id,
-        label: 'selects',
-        color: '#34d399',
-      });
+  // Only draw router/pool → server "selects" when an InferencePool exists (or
+  // servers actually run model workloads). Labeled empty capacity must not look routed.
+  const activeServers = servers.filter(
+    (s) => significantWorkloads(s.host?.workloads || []).length > 0,
+  );
+  if (pools.length > 0) {
+    for (const src of pools) {
+      for (const s of servers) {
+        links.push({
+          id: `${src.id}->${s.id}:selects`,
+          source: src.id,
+          target: s.id,
+          label: 'selects',
+          color: '#34d399',
+        });
+      }
+    }
+  } else if (activeServers.length > 0) {
+    for (const r of routers) {
+      for (const s of activeServers) {
+        links.push({
+          id: `${r.id}->${s.id}:selects`,
+          source: r.id,
+          target: s.id,
+          label: 'selects',
+          color: '#34d399',
+        });
+      }
     }
   }
   for (const s of servers) {
@@ -509,12 +569,37 @@ function buildCanvas(graph: TopologyGraph, namespace: string) {
   return { cards, links, hosts };
 }
 
+const DETAILS_WIDTH_KEY = 'llm-d-gui.topology.detailsWidth';
+const DETAILS_WIDTH_DEFAULT = 360;
+const DETAILS_WIDTH_MIN = 240;
+const DETAILS_WIDTH_MAX = 720;
+
+function loadDetailsWidth(): number {
+  try {
+    const raw = localStorage.getItem(DETAILS_WIDTH_KEY);
+    const n = raw ? parseInt(raw, 10) : DETAILS_WIDTH_DEFAULT;
+    if (!Number.isFinite(n)) return DETAILS_WIDTH_DEFAULT;
+    return Math.min(DETAILS_WIDTH_MAX, Math.max(DETAILS_WIDTH_MIN, n));
+  } catch {
+    return DETAILS_WIDTH_DEFAULT;
+  }
+}
+
+/**
+ * Topology route: interactive fleet map or full graph view of llm-d workloads.
+ *
+ * Reads namespace from outlet context, polls topology, and supports host selection,
+ * resizable details, serving settings, and persisted drag layout.
+ */
 export function TopologyPage() {
   const { namespace, config } = useOutletContext<Ctx>();
   const [selected, setSelected] = useState<HostCard | null>(null);
   const [view, setView] = useState<'map' | 'graph'>('map');
   const [layoutEpoch, setLayoutEpoch] = useState(0);
   const [settingsEditing, setSettingsEditing] = useState(false);
+  const [detailsWidth, setDetailsWidth] = useState(loadDetailsWidth);
+  const splitRef = useRef<HTMLDivElement>(null);
+  const resizingRef = useRef(false);
 
   const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['topology', namespace],
@@ -533,6 +618,42 @@ export function TopologyPage() {
     const next = canvas.hosts.find((h) => h.id === selected.id);
     if (next) setSelected(next);
   }, [canvas, selected?.id]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DETAILS_WIDTH_KEY, String(detailsWidth));
+    } catch {
+      /* ignore */
+    }
+  }, [detailsWidth]);
+
+  const onSplitPointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    resizingRef.current = true;
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  }, []);
+
+  const onSplitPointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!resizingRef.current || !splitRef.current) return;
+    const rect = splitRef.current.getBoundingClientRect();
+    const next = Math.round(rect.right - e.clientX);
+    setDetailsWidth(Math.min(DETAILS_WIDTH_MAX, Math.max(DETAILS_WIDTH_MIN, next)));
+  }, []);
+
+  const onSplitPointerUp = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!resizingRef.current) return;
+    resizingRef.current = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  }, []);
 
   return (
     <div>
@@ -591,18 +712,61 @@ export function TopologyPage() {
       {isLoading && <p className="text-slate-400">Discovering cluster topology…</p>}
       {error && <p className="text-red-400">{(error as Error).message}</p>}
 
+      {!isLoading && canvas && (data?.summary?.modelServers ?? 0) === 0 && (data?.summary?.routers ?? 0) === 0 && (
+        <div className="mb-4 rounded-lg border border-slate-700 bg-slate-900/80 p-4 text-sm">
+          <p className="font-medium text-slate-200">llm-d is not installed in this namespace</p>
+          <p className="text-slate-400 mt-1">
+            Health is <code className="text-slate-300">not_installed</code>. Cards below are cluster
+            nodes (and GPU device plugin) — not a running llm-d fleet. Use Bootstrap to install
+            platform + first model, or Deploy if infra already exists.
+          </p>
+          <div className="mt-3 flex gap-3">
+            <Link className="text-blue-400 underline" to={`/bootstrap?ns=${namespace}`}>Bootstrap</Link>
+            <Link className="text-blue-400 underline" to={`/deploy?ns=${namespace}`}>Deploy</Link>
+          </div>
+        </div>
+      )}
+
       {!isLoading && canvas && view === 'map' && (
-        <div className="grid grid-cols-[1fr_360px] gap-4">
-          <FleetCanvas
-            key={namespace}
-            cards={canvas.cards}
-            links={canvas.links}
-            selectedId={selected?.id}
-            onSelectHost={(h) => setSelected(h)}
-            namespace={namespace}
-            layoutEpoch={layoutEpoch}
+        <div ref={splitRef} className="flex gap-0 min-h-[480px]">
+          <div className="min-w-0 flex-1">
+            <FleetCanvas
+              key={namespace}
+              cards={canvas.cards}
+              links={canvas.links}
+              selectedId={selected?.id}
+              onSelectHost={(h) => setSelected(h)}
+              namespace={namespace}
+              layoutEpoch={layoutEpoch}
+            />
+          </div>
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize details panel"
+            aria-valuemin={DETAILS_WIDTH_MIN}
+            aria-valuemax={DETAILS_WIDTH_MAX}
+            aria-valuenow={detailsWidth}
+            tabIndex={0}
+            className="w-1.5 shrink-0 mx-1 cursor-col-resize rounded-full bg-slate-800 hover:bg-sky-600 active:bg-sky-500 touch-none"
+            onPointerDown={onSplitPointerDown}
+            onPointerMove={onSplitPointerMove}
+            onPointerUp={onSplitPointerUp}
+            onPointerCancel={onSplitPointerUp}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setDetailsWidth((w) => Math.min(DETAILS_WIDTH_MAX, w + 16));
+              } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                setDetailsWidth((w) => Math.max(DETAILS_WIDTH_MIN, w - 16));
+              }
+            }}
           />
-          <aside className="bg-slate-900 border border-slate-800 rounded-lg p-4 text-sm">
+          <aside
+            className="bg-slate-900 border border-slate-800 rounded-lg p-4 text-sm shrink-0 overflow-auto"
+            style={{ width: detailsWidth }}
+          >
             <h3 className="font-semibold mb-3">Host details</h3>
             {!selected && <p className="text-slate-400">Select a node card.</p>}
             {selected && (
@@ -697,6 +861,16 @@ export function TopologyPage() {
   );
 }
 
+/**
+ * Draggable fleet-map canvas with SVG Bezier links between topology cards.
+ *
+ * @param props.cards - Positioned card models (hosts, pools, models, platform).
+ * @param props.links - Directed edges drawn between card IDs.
+ * @param props.selectedId - Host card ID highlighted in the details panel.
+ * @param props.onSelectHost - Called on click (without drag) for host cards.
+ * @param props.namespace - Used to persist card positions in localStorage.
+ * @param props.layoutEpoch - Increment to reset layout to defaults.
+ */
 function FleetCanvas({
   cards,
   links,
@@ -972,15 +1146,21 @@ function HostCardView({
         <div className="mt-2 space-y-0.5 text-xs text-slate-600">
           <div>{headline}</div>
           {host.internalIP && <div>IP: {host.internalIP}</div>}
-          {host.workloads[0] && (
+          {host.workloads[0] && significantWorkloads(host.workloads).length > 0 && (
             <div>
               Running:{' '}
               <span className="font-medium text-slate-800">
-                {roleLabel(host.workloads[0].role)}
+                {roleLabel(significantWorkloads(host.workloads)[0].role)}
               </span>
-              {host.workloads.length > 1 && (
-                <span className="text-slate-500"> +{host.workloads.length - 1}</span>
+              {significantWorkloads(host.workloads).length > 1 && (
+                <span className="text-slate-500"> +{significantWorkloads(host.workloads).length - 1}</span>
               )}
+            </div>
+          )}
+          {host.workloads[0] && significantWorkloads(host.workloads).length === 0 && (
+            <div className="text-slate-500">
+              Only {roleLabel(host.workloads[0].role)}
+              {host.workloads.length > 1 ? ` +${host.workloads.length - 1}` : ''}
             </div>
           )}
           {host.models[0] ? (
@@ -988,8 +1168,10 @@ function HostCardView({
               Model:{' '}
               <span className="font-medium text-sky-700">{host.models.join(', ')}</span>
             </div>
-          ) : host.primaryRole === 'router' ? (
+          ) : significantWorkloads(host.workloads).some((w) => w.role?.includes('router') || w.role === 'gateway') ? (
             <div className="text-slate-500">Routes InferencePool traffic</div>
+          ) : host.primaryRole === 'model-server' || host.primaryRole === 'router' ? (
+            <div className="text-slate-500">No llm-d workload scheduled</div>
           ) : (
             <div className="text-slate-500">No model scheduled</div>
           )}
@@ -997,7 +1179,9 @@ function HostCardView({
       </div>
       <div className={`px-3 py-1.5 text-xs font-semibold text-white ${tone.bg}`}>
         {tone.label}
-        {host.workloads[0]?.podReady ? ` · ${host.workloads[0].podReady}` : ''}
+        {significantWorkloads(host.workloads)[0]?.podReady
+          ? ` · ${significantWorkloads(host.workloads)[0].podReady}`
+          : ''}
       </div>
     </div>
   );

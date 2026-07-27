@@ -21,8 +21,10 @@ WORKDIR /app
 COPY --from=backend /llm-d-gui /app/llm-d-gui
 COPY --from=frontend /app/web/dist /app/web/dist
 COPY presets/ /app/presets/
+COPY bootstrap/ /app/bootstrap/
 ENV WEB_DIST_DIR=/app/web/dist
 ENV PRESETS_DIR=/app/presets/v1
+ENV BOOTSTRAP_VERSIONS_FILE=/app/bootstrap/versions.yaml
 ENV PORT=8080
 EXPOSE 8080
 ENTRYPOINT ["/app/llm-d-gui"]

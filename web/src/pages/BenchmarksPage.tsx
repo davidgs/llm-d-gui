@@ -1,3 +1,6 @@
+/**
+ * Launch and inspect llm-d-benchmark Jobs in the selected namespace.
+ */
 import { useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { useQuery, useMutation } from '@tanstack/react-query';
@@ -6,6 +9,9 @@ import { StatusBadge } from '../components/StatusBadge';
 
 interface Ctx { namespace: string }
 
+/**
+ * Start benchmark jobs against a model URL and list run status with latency metrics.
+ */
 export function BenchmarksPage() {
   const { namespace } = useOutletContext<Ctx>();
   const [scenario, setScenario] = useState('optimized-baseline');

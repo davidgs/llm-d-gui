@@ -1,3 +1,4 @@
+// Package prom queries Prometheus for vLLM KPIs and generic PromQL APIs used by the GUI.
 package prom
 
 import (
@@ -11,31 +12,57 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
+// Client is an HTTP client for the Prometheus query API with a mutable base URL.
 type Client struct {
+	mu      sync.RWMutex
 	baseURL string
 	http    *http.Client
 }
 
+// New returns a Prometheus client for baseURL, or a disabled client when baseURL is empty.
 func New(baseURL string) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
-		http:    &http.Client{Timeout: 30 * time.Second},
+		http:    &http.Client{Timeout: 3 * time.Second},
 	}
 }
 
-func (c *Client) Enabled() bool {
-	return c != nil && c.baseURL != ""
+// Configure updates the Prometheus base URL at runtime (live apply).
+func (c *Client) Configure(baseURL string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 }
 
-// Instant query against /api/v1/query.
+// BaseURL returns the configured Prometheus server URL without a trailing slash.
+func (c *Client) BaseURL() string {
+	if c == nil {
+		return ""
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.baseURL
+}
+
+// Enabled reports whether a non-empty Prometheus base URL is configured.
+func (c *Client) Enabled() bool {
+	return c != nil && c.BaseURL() != ""
+}
+
+// Query runs an instant PromQL query against /api/v1/query.
 func (c *Client) Query(ctx context.Context, query string) (map[string]any, error) {
-	if !c.Enabled() {
+	base := c.BaseURL()
+	if base == "" {
 		return map[string]any{"status": "disabled"}, nil
 	}
-	u, err := url.Parse(c.baseURL + "/api/v1/query")
+	u, err := url.Parse(base + "/api/v1/query")
 	if err != nil {
 		return nil, err
 	}
@@ -45,15 +72,16 @@ func (c *Client) Query(ctx context.Context, query string) (map[string]any, error
 	return c.getJSON(ctx, u.String())
 }
 
-// Range query against /api/v1/query_range.
+// QueryRange runs a range PromQL query against /api/v1/query_range.
 func (c *Client) QueryRange(ctx context.Context, query string, start, end time.Time, step time.Duration) (map[string]any, error) {
-	if !c.Enabled() {
+	base := c.BaseURL()
+	if base == "" {
 		return map[string]any{"status": "disabled"}, nil
 	}
 	if step <= 0 {
 		step = 30 * time.Second
 	}
-	u, err := url.Parse(c.baseURL + "/api/v1/query_range")
+	u, err := url.Parse(base + "/api/v1/query_range")
 	if err != nil {
 		return nil, err
 	}
@@ -66,11 +94,13 @@ func (c *Client) QueryRange(ctx context.Context, query string, start, end time.T
 	return c.getJSON(ctx, u.String())
 }
 
+// Sample is a single time-series point (Unix seconds and value).
 type Sample struct {
 	T float64 `json:"t"`
 	V float64 `json:"v"`
 }
 
+// PodKPI holds per-pod vLLM request and KV-cache metrics for the observability UI.
 type PodKPI struct {
 	Pod              string   `json:"pod"`
 	RequestsRunning  *float64 `json:"requestsRunning,omitempty"`
@@ -78,6 +108,7 @@ type PodKPI struct {
 	KVCacheUsagePerc *float64 `json:"kvCacheUsagePerc,omitempty"`
 }
 
+// NamespaceMetrics aggregates vLLM KPIs, saturation, per-pod breakdown, and recent series for a namespace.
 type NamespaceMetrics struct {
 	Enabled          bool      `json:"enabled"`
 	Status           string    `json:"status"` // ok | disabled | error
@@ -92,6 +123,7 @@ type NamespaceMetrics struct {
 	QueriedAt        time.Time `json:"queriedAt"`
 }
 
+// SeriesSet holds recent time-series samples for namespace-level charts.
 type SeriesSet struct {
 	RequestsRunning  []Sample `json:"requestsRunning,omitempty"`
 	RequestsWaiting  []Sample `json:"requestsWaiting,omitempty"`
@@ -209,6 +241,7 @@ func (c *Client) NamespaceMetrics(ctx context.Context, namespace string, podFilt
 	return out, nil
 }
 
+// ModelMetrics returns namespace vLLM metrics as a generic JSON-friendly map (legacy API shape).
 func (c *Client) ModelMetrics(ctx context.Context, namespace, _ string) (map[string]any, error) {
 	m, err := c.NamespaceMetrics(ctx, namespace, nil)
 	if err != nil {
