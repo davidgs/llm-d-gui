@@ -159,10 +159,24 @@ func (c *Client) InstallOrUpgrade(ctx context.Context, req InstallRequest) (*rel
 
 	hist := action.NewHistory(cfg)
 	hist.Max = 1
-	if _, err := hist.Run(req.ReleaseName); err == driver.ErrReleaseNotFound {
-		return install.Run(chart, req.Values)
+	_, histErr := hist.Run(req.ReleaseName)
+	if histErr == driver.ErrReleaseNotFound {
+		rel, err := install.Run(chart, req.Values)
+		if err != nil && releaseAlreadyExists(err) {
+			return upgrade.Run(req.ReleaseName, chart, req.Values)
+		}
+		return rel, err
+	}
+	if histErr != nil {
+		return nil, histErr
 	}
 	return upgrade.Run(req.ReleaseName, chart, req.Values)
+}
+
+func releaseAlreadyExists(err error) bool {
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "already exists") ||
+		strings.Contains(msg, "cannot re-use a name")
 }
 
 // Uninstall removes the named release from namespace.

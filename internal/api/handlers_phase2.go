@@ -71,6 +71,10 @@ func (s *Server) handleBootstrapInstall(w http.ResponseWriter, r *http.Request) 
 	if req.ReleaseName == "" {
 		req.ReleaseName = s.cfg.InfraReleaseName
 	}
+	if st := s.bootstrap.Status(); st.Status == "installing" {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "bootstrap install already in progress"})
+		return
+	}
 	go func(req bootstrap.InstallRequest) {
 		_ = s.bootstrap.Install(context.Background(), req)
 	}(req)
@@ -79,7 +83,12 @@ func (s *Server) handleBootstrapInstall(w http.ResponseWriter, r *http.Request) 
 
 // handleBootstrapStatus serves GET /api/bootstrap/status.
 func (s *Server) handleBootstrapStatus(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.bootstrap.Status())
+	st := s.bootstrap.Status()
+	if st.Status == "idle" {
+		s.bootstrap.RestorePersistedStatus(r.Context())
+		st = s.bootstrap.Status()
+	}
+	writeJSON(w, http.StatusOK, st)
 }
 
 // handleListHelmValuesFiles serves GET /api/helm-values/files.

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"io/fs"
 	"log"
 	"net/http"
@@ -49,6 +50,7 @@ func main() {
 	authorizer := auth.New(k8sClient.Clientset, cfg.DisableAuth, cfg.UserIDHeader)
 	watchHub := watch.NewHub(helmClient, k8sClient.Clientset)
 	bootstrapSvc := bootstrap.New(k8sClient, helmClient)
+	bootstrapSvc.RestorePersistedStatus(context.Background())
 
 	fleetMgr, err := fleet.NewManager(cfg.ClustersConfigDir)
 	if err != nil {

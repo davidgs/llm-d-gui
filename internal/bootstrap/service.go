@@ -120,6 +120,7 @@ type Service struct {
 	versions Versions
 	mu       sync.Mutex
 	last     RunStatus
+	installMu sync.Mutex // serializes Install; concurrent clicks must not race Helm
 }
 
 // New constructs a bootstrap Service with pinned versions from LoadVersions.
@@ -296,6 +297,11 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (*RunStatus, error)
 
 // Install runs the full bootstrap pipeline asynchronously (updates Status as it progresses).
 func (s *Service) Install(ctx context.Context, req PlanRequest) error {
+	if !s.installMu.TryLock() {
+		return fmt.Errorf("bootstrap install already in progress")
+	}
+	defer s.installMu.Unlock()
+
 	if req.Namespace == "" {
 		req.Namespace = "llm-d"
 	}
@@ -407,7 +413,13 @@ func (s *Service) Install(ctx context.Context, req PlanRequest) error {
 			PresetID:    "infra",
 		})
 		if err != nil {
-			return err
+			// Retry after a prior partial failure: release may already be healthy.
+			if rel, gerr := s.helm.GetRelease(ctx, req.Namespace, req.ReleaseName); gerr == nil &&
+				strings.EqualFold(rel.Status, "deployed") {
+				err = nil
+			} else {
+				return err
+			}
 		}
 		// Expose OpenAI HTTP port for out-of-cluster Playground / lab host.
 		_ = s.k8s.EnsureServiceNodePort(ctx, req.Namespace, req.ReleaseName+"-epp")
@@ -584,6 +596,36 @@ func (s *Service) persistStatus(ctx context.Context) error {
 		Data:       map[string]string{"status.json": string(raw)},
 	})
 	return err
+}
+
+// RestorePersistedStatus loads the last bootstrap run from the status ConfigMap
+// (so the UI survives GUI pod restarts).
+func (s *Service) RestorePersistedStatus(ctx context.Context) {
+	ns := os.Getenv("BOOTSTRAP_STATUS_NAMESPACE")
+	if ns == "" {
+		ns = "llm-d-gui"
+	}
+	name := s.versions.StatusConfigMap
+	if name == "" {
+		name = "llm-d-gui-bootstrap-status"
+	}
+	cm, err := s.k8s.GetConfigMap(ctx, ns, name)
+	if err != nil || cm == nil || cm.Data["status.json"] == "" {
+		return
+	}
+	var st RunStatus
+	if err := json.Unmarshal([]byte(cm.Data["status.json"]), &st); err != nil {
+		return
+	}
+	// Never resume a mid-flight install after restart — mark interrupted runs failed.
+	if st.Status == "installing" || st.Status == "planning" {
+		st.Status = "failed"
+		st.Message = "bootstrap interrupted (GUI restarted); re-run Install Platform"
+		st.EndedAt = time.Now().UTC()
+	}
+	s.mu.Lock()
+	s.last = st
+	s.mu.Unlock()
 }
 
 func normalizeValuesProfile(p string) string {
