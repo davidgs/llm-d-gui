@@ -300,6 +300,8 @@ Bootstrap mutations are SAR-checked when auth is enabled.
 |---------|--------|
 | Topology `not_installed` | Expected until Bootstrap completes — open **Bootstrap** → Install Platform |
 | Bootstrap `cannot create resource "namespaces"` | GUI SA lacked namespace create — re-apply `manifests/kustomize/base/`, then Install again. Immediate workaround: `kubectl create ns llm-d llm-d-monitoring` then retry |
+| Bootstrap `attempting to grant RBAC permissions not currently held` | GUI SA must hold any API perms Helm Roles grant (e.g. `inference.networking.x-k8s.io`). Re-apply `manifests/kustomize/base/`. Escape hatch: `kubectl apply -f manifests/rbac/roles.yaml` |
+| EPP CrashLoop / `cannot list inferencepools` as `llm-d-infra-epp` | Role `llm-d-infra-epp-non-sa` missing (failed mid-Helm). Re-apply GUI ClusterRole, then `helm -n llm-d upgrade …` or recreate that Role/RoleBinding from `helm get manifest`, delete the EPP pod |
 | Bootstrap other `forbidden` | Re-apply base ClusterRole, or apply `manifests/rbac/roles.yaml` (binds platform-admin to the GUI SA) |
 | `ImagePullBackOff` on GUI | Package public? `docker pull ghcr.io/davidgs/llm-d-gui:latest`. Private → `ghcr-pull` + `imagePullSecrets` |
 | Preflight: Gateway API missing | Normal before first install; Bootstrap `gateway-crds` step installs them |
