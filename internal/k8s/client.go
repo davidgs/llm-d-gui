@@ -12,6 +12,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -217,10 +218,15 @@ func (c *Client) HasAllocatableGPU(ctx context.Context) (bool, error) {
 }
 
 // EnsureNamespace creates the namespace if it does not exist.
+// If the namespace already exists, this is a no-op. Non-NotFound errors from Get
+// (e.g. Forbidden) are returned as-is — we never attempt Create in that case.
 func (c *Client) EnsureNamespace(ctx context.Context, name string) error {
 	_, err := c.Clientset.CoreV1().Namespaces().Get(ctx, name, metav1.GetOptions{})
 	if err == nil {
 		return nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return err
 	}
 	_, err = c.Clientset.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
 		ObjectMeta: metav1.ObjectMeta{Name: name},

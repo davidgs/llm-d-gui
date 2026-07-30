@@ -117,6 +117,7 @@ make check          # CI-parity local gate
 | `GRAFANA_PASSWORD` | | Grafana API password (optional; set via env or Settings — never commit) |
 | `GATEWAY_ENDPOINT` | | Inference gateway URL for playground |
 | `BOOTSTRAP_STATUS_NAMESPACE` | `llm-d-gui` | ConfigMap namespace for Bootstrap status |
+| `BOOTSTRAP_SINGLE_NAMESPACE` | `false` | Project-scoped Bootstrap: skip Namespace create; install observability into the target NS |
 | `KUBECONFIG` | | Path to kubeconfig (out-of-cluster) |
 | `WEB_DIST_DIR` | `web/dist` | Static SPA directory |
 | `CLUSTERS_CONFIG_DIR` | `data/clusters` | Multi-cluster registration store |
@@ -155,7 +156,7 @@ kubectl apply -k manifests/observability/
 | `optimized-baseline-nvidia` | Prefix-cache + load-aware routing |
 | `standalone-gpu` | Single decode pool |
 | `pd-disaggregation-nvidia` | Prefill/decode with NIXL |
-| `cpu-sim` | CPU simulator (no GPU) |
+| `cpu-sim` | llm-d-inference-sim on CPU (Kind/dev; not real perf) |
 | `wide-ep-lws` | Multi-node MoE wide EP (requires LWS) |
 
 ## License

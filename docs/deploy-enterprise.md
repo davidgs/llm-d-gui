@@ -167,7 +167,24 @@ What Bootstrap installs (when options are left at defaults):
 | `llm-d-infra` Helm | Router / EPP (OCI chart from `bootstrap/versions.yaml`) |
 | Observability | Optional kube-prometheus-stack in `llm-d-monitoring` |
 | HF token Secret | Optional `llm-d-hf-token` in the target namespace |
-| Model servers | Optional vLLM Deployments on nodes labeled `llm-d.ai/role=model-server` |
+| Model servers | Optional: vLLM on labeled GPU nodes, or **llm-d-inference-sim** for CPU-only |
+
+### CPU-only / Kind (no GPUs)
+
+Use Helm values profile **CPU Simulator** (`cpu-sim`):
+
+1. Bootstrap → Run Preflight (expect “No GPU capacity” warning).
+2. Profile defaults to **CPU Simulator** when no GPUs are found.
+3. Leave model servers enabled — deploys `ghcr.io/llm-d/llm-d-inference-sim`
+   (label `llm-d.ai/guide=simulated-accelerators`). Default model name `random`
+   needs **no HF token**.
+4. Install Platform → wait until Ready.
+5. Open Playground against the gateway; responses are simulated (dev/CI only —
+   not real performance numbers).
+
+Day-2: **Deploy** → preset **CPU Simulator** (`cpu-sim`) adds another
+modelservice release on the same stack. No GPU labels required for sim
+Bootstrap model servers.
 
 ### Prerequisites for Bootstrap
 
@@ -176,7 +193,7 @@ What Bootstrap installs (when options are left at defaults):
 - The GUI ServiceAccount must be allowed to **create namespaces** (included in
   current `manifests/kustomize/base/`). If Bootstrap fails with
   `cannot create resource "namespaces"`, re-apply the base manifests and retry.
-- For model-server Deployments: label GPU workers, e.g.
+- For **vLLM** model-server Deployments (Lab Jetson): label GPU workers, e.g.
 
 ```bash
 kubectl label node <gpu-node> llm-d.ai/role=model-server --overwrite
@@ -186,7 +203,7 @@ kubectl label node <router-node> llm-d.ai/role=router --overwrite
 
 ### UI walkthrough
 
-1. Open the GUI (port-forward or Ingress from above).
+1. Open the GUI (NodePort `30808`, port-forward, or Ingress from above).
 2. On **Topology**, if you see `not_installed`, click **Bootstrap** (nav or the
    empty-state link). Do **not** use **Deploy** yet — that page expects infra
    already present and only deploys Helm model presets.
@@ -195,18 +212,17 @@ kubectl label node <router-node> llm-d.ai/role=router --overwrite
    are installed by Bootstrap).
 4. Under **Options**:
    - **Helm values profile**
-     - `Minimal` — enterprise / generic GPU clusters (default)
+     - `Minimal` — enterprise / generic GPU clusters (default when GPUs exist)
+     - `CPU Simulator` — Kind / laptop / no-GPU (`llm-d-inference-sim`)
      - `Lab Jetson / Pi` — small resources + guide labels ([lab-rebuild.md](lab-rebuild.md))
      - `None` — chart defaults only; supply custom values paths/YAML
    - Optional **Infra / Observability Helm values** (server path under
      `HELM_VALUES_DIRS` and/or inline YAML). Merge order: profile → path file →
      paste. Do **not** put secrets in pasted values.
    - Leave **Install observability** checked unless you already run Prometheus/Grafana.
-   - Leave **Deploy model servers** checked to place a small vLLM per labeled
-     model-server node (default URI `Qwen/Qwen3-0.6B` — use something small on
-     Jetson/Pi). Uncheck if you will only use enterprise Helm presets later.
-   - Paste a **Hugging Face token** if the model needs gated weights (stored as
-     a Secret; never logged). You can also add it later under **Settings**.
+   - Leave **Deploy model servers** checked: on CPU-sim this installs inference-sim;
+     on Lab Jetson it places a small vLLM per labeled model-server node.
+   - Paste a **Hugging Face token** only if using real/gated weights (not needed for sim).
 5. **Dry-run Plan** (optional) → **Install Platform**.
 6. Watch **Steps** until overall status is `ready` (gateway-crds, infra,
    observability, model-servers, etc.). This can take several minutes.
@@ -299,8 +315,9 @@ Bootstrap mutations are SAR-checked when auth is enabled.
 | Symptom | Check |
 |---------|--------|
 | Topology `not_installed` | Expected until Bootstrap completes — open **Bootstrap** → Install Platform |
-| Bootstrap `cannot create resource "namespaces"` | GUI SA lacked namespace create — re-apply `manifests/kustomize/base/`, then Install again. Immediate workaround: `kubectl create ns llm-d llm-d-monitoring` then retry |
-| Bootstrap `attempting to grant RBAC permissions not currently held` | GUI SA must hold any API perms Helm Roles grant (e.g. `inference.networking.x-k8s.io`). Re-apply `manifests/kustomize/base/`. Escape hatch: `kubectl apply -f manifests/rbac/roles.yaml` |
+| Bootstrap `cannot create resource "namespaces"` | **Cluster-admin path:** re-apply `manifests/kustomize/base/`, or pre-create `kubectl create ns llm-d llm-d-monitoring`. **OpenShift project-admin:** use `overlays/openshift-project` with `BOOTSTRAP_SINGLE_NAMESPACE=true` (image must include that support) and Bootstrap into the existing project only. |
+| Bootstrap `attempting to grant RBAC permissions not currently held` | GUI ClusterRole needs `escalate` + `bind` on `roles`/`clusterroles` (and matching resource coverage). Re-apply `manifests/kustomize/base/`. Escape hatch: `kubectl apply -f manifests/rbac/roles.yaml` (platform-admin `*`). |
+| Bootstrap `cannot get resource "prometheusrules"` / monitoring.coreos.com forbidden | GUI ClusterRole must cover all `monitoring.coreos.com` resources (`*`). Re-apply `manifests/kustomize/base/` (or lab-local-image overlay) |
 | EPP CrashLoop / `cannot list inferencepools` as `llm-d-infra-epp` | Role `llm-d-infra-epp-non-sa` missing (failed mid-Helm). Re-apply GUI ClusterRole, then `helm -n llm-d upgrade …` or recreate that Role/RoleBinding from `helm get manifest`, delete the EPP pod |
 | Bootstrap other `forbidden` | Re-apply base ClusterRole, or apply `manifests/rbac/roles.yaml` (binds platform-admin to the GUI SA) |
 | `ImagePullBackOff` on GUI | Package public? `docker pull ghcr.io/davidgs/llm-d-gui:latest`. Private → `ghcr-pull` + `imagePullSecrets` |

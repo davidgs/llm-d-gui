@@ -107,7 +107,113 @@ func TestNormalizeValuesProfile(t *testing.T) {
 	if normalizeValuesProfile("lab-jetson") != "lab-jetson" {
 		t.Fatal("lab-jetson")
 	}
+	if normalizeValuesProfile("cpu-sim") != "cpu-sim" {
+		t.Fatal("cpu-sim")
+	}
+	if normalizeValuesProfile("kind") != "cpu-sim" {
+		t.Fatal("kind alias")
+	}
 	if normalizeValuesProfile("none") != "none" {
 		t.Fatal("none")
 	}
 }
+
+func TestResolveModelServerMode(t *testing.T) {
+	if resolveModelServerMode(PlanRequest{ValuesProfile: "cpu-sim"}, false) != "sim" {
+		t.Fatal("cpu-sim → sim")
+	}
+	if resolveModelServerMode(PlanRequest{ValuesProfile: "minimal"}, false) != "sim" {
+		t.Fatal("no GPU → sim")
+	}
+	if resolveModelServerMode(PlanRequest{ValuesProfile: "lab-jetson"}, true) != "vllm" {
+		t.Fatal("lab-jetson → vllm")
+	}
+	if resolveModelServerMode(PlanRequest{ValuesProfile: "minimal", ModelServerMode: "sim"}, true) != "sim" {
+		t.Fatal("explicit sim")
+	}
+	if resolveModelServerMode(PlanRequest{ValuesProfile: "cpu-sim", ModelServerMode: "vllm"}, false) != "vllm" {
+		t.Fatal("explicit vllm wins")
+	}
+}
+
+func TestCpuSimInfraValues(t *testing.T) {
+	v := cpuSimInfraValues("llm-d-router-standalone", "simulated-accelerators")
+	router := v["router"].(map[string]any)
+	ms := router["modelServers"].(map[string]any)
+	labels := ms["matchLabels"].(map[string]any)
+	if labels["llm-d.ai/guide"] != "simulated-accelerators" {
+		t.Fatalf("guide label: %v", labels)
+	}
+	epp := router["epp"].(map[string]any)
+	res := epp["resources"].(map[string]any)
+	req := res["requests"].(map[string]any)
+	if req["cpu"] != "50m" {
+		t.Fatalf("cpu-sim must shrink EPP requests for Kind, got %v", req)
+	}
+	proxy := router["proxy"].(map[string]any)
+	pres := proxy["resources"].(map[string]any)["requests"].(map[string]any)
+	if pres["cpu"] != "50m" {
+		t.Fatalf("cpu-sim must shrink proxy requests for Kind, got %v", pres)
+	}
+}
+
+func TestBuildSimDeployment(t *testing.T) {
+	d := buildSimDeployment("llm-d", "inference-sim", "ghcr.io/llm-d/llm-d-inference-sim:v0.9.0", "random", "simulated-accelerators", 1)
+	if d.Name != "inference-sim" {
+		t.Fatal(d.Name)
+	}
+	ctr := d.Spec.Template.Spec.Containers[0]
+	if ctr.Image != "ghcr.io/llm-d/llm-d-inference-sim:v0.9.0" {
+		t.Fatal(ctr.Image)
+	}
+	if _, ok := ctr.Resources.Limits["nvidia.com/gpu"]; ok {
+		t.Fatal("sim must not request GPU")
+	}
+	if d.Labels["llm-d.ai/guide"] != "simulated-accelerators" {
+		t.Fatal(d.Labels)
+	}
+}
+
+func TestLoadVersionsInferenceSim(t *testing.T) {
+	v := LoadVersions("/nonexistent/path.yaml")
+	if v.InferenceSimImage == "" || v.InferenceSimGuideLabel != "simulated-accelerators" {
+		t.Fatalf("%+v", v)
+	}
+}
+
+func TestSingleNamespaceMode(t *testing.T) {
+	t.Setenv("BOOTSTRAP_SINGLE_NAMESPACE", "")
+	if singleNamespaceMode() {
+		t.Fatal("expected false")
+	}
+	t.Setenv("BOOTSTRAP_SINGLE_NAMESPACE", "true")
+	if !singleNamespaceMode() {
+		t.Fatal("expected true")
+	}
+}
+
+func TestDefaultBootstrapNamespace(t *testing.T) {
+	t.Setenv("BOOTSTRAP_STATUS_NAMESPACE", "test-davidgs-llmd")
+	t.Setenv("ALLOWED_NAMESPACES", "other")
+	if got := defaultBootstrapNamespace(); got != "test-davidgs-llmd" {
+		t.Fatalf("got %q", got)
+	}
+	t.Setenv("BOOTSTRAP_STATUS_NAMESPACE", "")
+	t.Setenv("ALLOWED_NAMESPACES", "proj-a,proj-b")
+	if got := defaultBootstrapNamespace(); got != "proj-a" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestMonitoringNamespaceSingleMode(t *testing.T) {
+	s := &Service{versions: LoadVersions("")}
+	t.Setenv("BOOTSTRAP_SINGLE_NAMESPACE", "true")
+	if got := s.monitoringNamespace(PlanRequest{Namespace: "proj"}); got != "proj" {
+		t.Fatalf("got %q", got)
+	}
+	t.Setenv("BOOTSTRAP_SINGLE_NAMESPACE", "")
+	if got := s.monitoringNamespace(PlanRequest{Namespace: "proj"}); got != s.versions.KubePrometheusNamespace {
+		t.Fatalf("got %q", got)
+	}
+}
+

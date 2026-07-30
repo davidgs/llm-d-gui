@@ -107,7 +107,10 @@ func (s *Server) handlePutObservabilitySettings(w http.ResponseWriter, r *http.R
 	// Do not invent default credentials — leave empty when unset (anonymous / no API auth).
 
 	guiNS := guiStatusNamespace()
-	_ = s.k8s.EnsureNamespace(r.Context(), guiNS)
+	// Project-scoped installs cannot create Namespaces; the GUI NS already exists.
+	if v := strings.TrimSpace(strings.ToLower(os.Getenv("BOOTSTRAP_SINGLE_NAMESPACE"))); v != "1" && v != "true" && v != "yes" {
+		_ = s.k8s.EnsureNamespace(r.Context(), guiNS)
+	}
 	if err := s.writeObservabilityConfigMap(r.Context(), guiNS, promURL, grafURL, grafUser, grafPass); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "persist ConfigMap: " + err.Error()})
 		return
