@@ -1,11 +1,11 @@
 {
   "id": "cpu-sim",
   "label": "CPU Simulator",
-  "description": "CPU-based simulator for development and testing without GPUs.",
+  "description": "llm-d-inference-sim on CPU — Kind/laptop/dev without GPUs. Not for real performance.",
   "wellLitPath": "basic-sim",
   "accelerator": "cpu",
   "requiresGpu": false,
   "supportsPd": false,
   "requiredSecrets": [],
-  "defaultModel": "facebook/opt-125m"
+  "defaultModel": "random"
 }

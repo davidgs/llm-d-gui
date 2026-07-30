@@ -258,7 +258,11 @@ func ValidateDeploy(req DeployRequest) error {
 		return fmt.Errorf("modelUri is required")
 	}
 	if strings.HasPrefix(req.ModelURI, "hf://") && req.AuthSecretName == "" {
-		return fmt.Errorf("authSecretName required for HuggingFace models")
+		uri := strings.TrimPrefix(req.ModelURI, "hf://")
+		// Dummy / sim models (llm-d-inference-sim) do not need an HF token.
+		if uri != "random" && !strings.HasPrefix(uri, "random/") {
+			return fmt.Errorf("authSecretName required for HuggingFace models")
+		}
 	}
 	if req.EnablePrefill && req.PrefillReplicas < 1 {
 		return fmt.Errorf("prefillReplicas must be >= 1 when prefill is enabled")

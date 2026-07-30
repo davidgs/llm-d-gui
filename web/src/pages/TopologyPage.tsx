@@ -463,7 +463,17 @@ function buildCanvas(graph: TopologyGraph, namespace: string) {
 
   const routers = cards.filter((c) => c.type === 'host' && (c.host!.primaryRole === 'router' || c.host!.primaryRole === 'mixed'));
   const pools = cards.filter((c) => c.type === 'pool');
-  const servers = cards.filter((c) => c.type === 'host' && c.host!.primaryRole === 'model-server');
+  // Kind / single-node fleets often run EPP + inference-sim on one "mixed" host.
+  // Count those as servers when they advertise models or model-server workloads.
+  const servers = cards.filter((c) => {
+    if (c.type !== 'host' || !c.host) return false;
+    if (c.host.primaryRole === 'model-server') return true;
+    if (c.host.primaryRole !== 'mixed') return false;
+    if ((c.host.models || []).length > 0) return true;
+    return significantWorkloads(c.host.workloads || []).some(
+      (w) => w.role === 'model-server' || w.role === 'decode' || w.role === 'prefill',
+    );
+  });
   const models = cards.filter((c) => c.type === 'model');
   const platforms = cards.filter((c) => c.type === 'platform');
 
@@ -517,6 +527,19 @@ function buildCanvas(graph: TopologyGraph, namespace: string) {
     }
   }
 
+  // Replica count for Model cards: prefer pod-level "serves" edges (one per
+  // Running model-server pod). Host→model canvas links collapse multi-replica
+  // Deployments onto a single Kind/mixed node and under-count.
+  const servesByModel: Record<string, number> = {};
+  for (const e of graph.edges) {
+    if (e.type !== 'serves' || !e.source.startsWith('pod/')) continue;
+    servesByModel[e.target] = (servesByModel[e.target] || 0) + 1;
+  }
+  for (const l of links) {
+    if (l.label !== 'serves') continue;
+    if (!servesByModel[l.target]) servesByModel[l.target] = 1;
+  }
+
   // scrapes / visualizes from topology edges onto canvas cards
   const cardIds = new Set(cards.map((c) => c.id));
   const hostByPod = new Map<string, string>();
@@ -566,7 +589,7 @@ function buildCanvas(graph: TopologyGraph, namespace: string) {
     });
   }
 
-  return { cards, links, hosts };
+  return { cards, links, hosts, servesByModel };
 }
 
 const DETAILS_WIDTH_KEY = 'llm-d-gui.topology.detailsWidth';
@@ -734,6 +757,7 @@ export function TopologyPage() {
               key={namespace}
               cards={canvas.cards}
               links={canvas.links}
+              servesByModel={canvas.servesByModel}
               selectedId={selected?.id}
               onSelectHost={(h) => setSelected(h)}
               namespace={namespace}
@@ -874,6 +898,7 @@ export function TopologyPage() {
 function FleetCanvas({
   cards,
   links,
+  servesByModel,
   selectedId,
   onSelectHost,
   namespace,
@@ -881,6 +906,7 @@ function FleetCanvas({
 }: {
   cards: CanvasCard[];
   links: CanvasLink[];
+  servesByModel: Record<string, number>;
   selectedId?: string;
   onSelectHost: (h: HostCard) => void;
   namespace: string;
@@ -1099,9 +1125,10 @@ function FleetCanvas({
                 <PoolCard pool={card.pool} namespace={namespace} />
               )}
               {card.type === 'model' && card.model && (
-                <ModelCard model={card.model} serverCount={
-                  links.filter((l) => l.target === card.id && l.label === 'serves').length
-                } />
+                <ModelCard
+                  model={card.model}
+                  serverCount={servesByModel[card.model.id] ?? servesByModel[card.id] ?? 0}
+                />
               )}
               {card.type === 'platform' && card.platform && (
                 <PlatformCard workload={card.platform} />
@@ -1213,7 +1240,7 @@ function ModelCard({ model, serverCount }: { model: TopologyNode; serverCount: n
           <div>
             Served by{' '}
             <span className="font-medium text-slate-800">
-              {serverCount} server{serverCount === 1 ? '' : 's'}
+              {serverCount} replica{serverCount === 1 ? '' : 's'}
             </span>
           </div>
         </div>

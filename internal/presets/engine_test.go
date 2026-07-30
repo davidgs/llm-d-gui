@@ -14,6 +14,38 @@ func TestValidateDeploy(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for empty request")
 	}
+	err = ValidateDeploy(DeployRequest{
+		PresetID: "cpu-sim", ReleaseName: "r", ModelName: "random",
+		ModelURI: "hf://random",
+	})
+	if err != nil {
+		t.Fatalf("sim model should not require HF secret: %v", err)
+	}
+}
+
+func TestRenderCpuSimPreset(t *testing.T) {
+	engine, err := NewEngine("../../presets/v1")
+	if err != nil {
+		t.Fatalf("new engine: %v", err)
+	}
+	b, err := engine.Get("cpu-sim")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Manifest.RequiresGPU {
+		t.Fatal("cpu-sim must not require GPU")
+	}
+	values, err := engine.RenderValues(DeployRequest{
+		PresetID: "cpu-sim", ReleaseName: "sim", ModelName: "random",
+		ModelURI: "hf://random", DecodeReplicas: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc := values["accelerator"].(map[string]any)
+	if acc["type"] != "cpu" {
+		t.Fatalf("accelerator: %v", acc)
+	}
 }
 
 func TestRenderValues(t *testing.T) {

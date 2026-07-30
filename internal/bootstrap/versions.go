@@ -31,14 +31,18 @@ type Versions struct {
 	ModelServerGuideLabel       string `yaml:"model_server_guide_label"`
 	ModelGPUMemoryUtil          string `yaml:"model_gpu_memory_utilization"`
 	ModelMaxModelLen            string `yaml:"model_max_model_len"`
+	InferenceSimImage           string `yaml:"inference_sim_image"`
+	InferenceSimGuideLabel      string `yaml:"inference_sim_guide_label"`
+	InferenceSimDefaultModel    string `yaml:"inference_sim_default_model"`
+	InferenceSimReplicas        int    `yaml:"inference_sim_replicas"`
 }
 
 func defaultVersions() Versions {
 	return Versions{
 		GatewayAPIVersion:           "v1.2.1",
 		GatewayAPIURL:               "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.2.1/standard-install.yaml",
-		GAIEVersion:                 "v0.3.0",
-		GAIEURL:                     "https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/download/v0.3.0/manifests.yaml",
+		GAIEVersion:                 "v1.0.0",
+		GAIEURL:                     "https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/download/v1.0.0/manifests.yaml",
 		NVIDIADevicePluginChartRepo: "https://nvidia.github.io/k8s-device-plugin",
 		NVIDIADevicePluginChart:     "nvidia-device-plugin",
 		NVIDIADevicePluginVersion:   "0.17.0",
@@ -58,6 +62,10 @@ func defaultVersions() Versions {
 		ModelServerGuideLabel:       "jetson-cluster",
 		ModelGPUMemoryUtil:          "0.45",
 		ModelMaxModelLen:            "1024",
+		InferenceSimImage:           "ghcr.io/llm-d/llm-d-inference-sim:v0.9.0",
+		InferenceSimGuideLabel:      "simulated-accelerators",
+		InferenceSimDefaultModel:    "random",
+		InferenceSimReplicas:        1,
 	}
 }
 

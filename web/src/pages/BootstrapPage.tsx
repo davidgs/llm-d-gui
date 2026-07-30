@@ -1,7 +1,7 @@
 /**
  * Platform Bootstrap wizard: preflight, Helm values profile, plan, and install.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { api, DeployRequest } from '../services/api';
@@ -9,6 +9,8 @@ import { StatusBadge } from '../components/StatusBadge';
 
 /** Outlet context: active namespace from the sidebar selector. */
 interface Ctx { namespace: string }
+
+type ValuesProfile = 'minimal' | 'lab-jetson' | 'cpu-sim' | 'none';
 
 type Step = {
   name: string;
@@ -47,12 +49,14 @@ export function BootstrapPage() {
   const [installObservability, setInstallObservability] = useState(true);
   const [installModelServers, setInstallModelServers] = useState(true);
   const [modelUri, setModelUri] = useState('Qwen/Qwen3-0.6B');
-  const [valuesProfile, setValuesProfile] = useState<'minimal' | 'lab-jetson' | 'none'>('minimal');
+  const [simReplicas, setSimReplicas] = useState(1);
+  const [valuesProfile, setValuesProfile] = useState<ValuesProfile>('minimal');
   const [infraValuesPath, setInfraValuesPath] = useState('');
   const [infraValuesYaml, setInfraValuesYaml] = useState('');
   const [observabilityValuesPath, setObservabilityValuesPath] = useState('');
   const [observabilityValuesYaml, setObservabilityValuesYaml] = useState('');
   const [phase, setPhase] = useState<'preflight' | 'plan' | 'install' | 'first-model' | 'done'>('preflight');
+  const [profileTouched, setProfileTouched] = useState(false);
 
   const [firstModel, setFirstModel] = useState<DeployRequest>({
     presetId: '',
@@ -70,6 +74,24 @@ export function BootstrapPage() {
     queryFn: () => api.bootstrapPreflight(namespace) as Promise<Preflight>,
     enabled: false,
   });
+
+  const useSim =
+    valuesProfile === 'cpu-sim' ||
+    (!!preflight && !preflight.hasGpu && valuesProfile !== 'lab-jetson');
+
+  useEffect(() => {
+    if (!preflight || profileTouched) return;
+    if (!preflight.hasGpu) {
+      setValuesProfile('cpu-sim');
+      setModelUri('random');
+    }
+  }, [preflight, profileTouched]);
+
+  useEffect(() => {
+    if (valuesProfile === 'cpu-sim' && (modelUri === 'Qwen/Qwen3-0.6B' || modelUri === '')) {
+      setModelUri('random');
+    }
+  }, [valuesProfile, modelUri]);
 
   const { data: status } = useQuery({
     queryKey: ['bootstrap-status'],
@@ -91,15 +113,16 @@ export function BootstrapPage() {
     skipModelServers: !installModelServers,
     modelUri: installModelServers ? (modelUri || undefined) : undefined,
     valuesProfile,
+    modelServerMode: useSim ? 'sim' : valuesProfile === 'lab-jetson' ? 'vllm' : undefined,
+    simReplicas: useSim && installModelServers ? simReplicas : undefined,
     infraValuesPath: infraValuesPath || undefined,
     infraValuesYaml: infraValuesYaml || undefined,
     observabilityValuesPath: observabilityValuesPath || undefined,
     observabilityValuesYaml: observabilityValuesYaml || undefined,
   }), [
     namespace, storageClass, hfToken, installObservability, installModelServers, modelUri,
-    valuesProfile, infraValuesPath, infraValuesYaml, observabilityValuesPath, observabilityValuesYaml,
+    valuesProfile, useSim, simReplicas, infraValuesPath, infraValuesYaml, observabilityValuesPath, observabilityValuesYaml,
   ]);
-
   const plan = useMutation({
     mutationFn: () => api.bootstrapPlan(planBody),
     onSuccess: () => setPhase('plan'),
@@ -191,12 +214,22 @@ export function BootstrapPage() {
             <select
               className="w-full mt-1 bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm"
               value={valuesProfile}
-              onChange={(e) => setValuesProfile(e.target.value as 'minimal' | 'lab-jetson' | 'none')}
+              onChange={(e) => {
+                setProfileTouched(true);
+                setValuesProfile(e.target.value as ValuesProfile);
+              }}
             >
               <option value="minimal">Minimal (chart-required keys only)</option>
+              <option value="cpu-sim">CPU Simulator (no GPU / Kind)</option>
               <option value="lab-jetson">Lab Jetson / Pi (small resources + guide labels)</option>
               <option value="none">None (chart defaults; supply custom values)</option>
             </select>
+            {preflight && !preflight.hasGpu && (
+              <p className="text-xs text-amber-400 mt-2">
+                No GPU capacity detected — prefer <strong>CPU Simulator</strong> (llm-d-inference-sim).
+                Lab Jetson requires GPUs for real vLLM model servers.
+              </p>
+            )}
           </div>
           <details className="border border-slate-800 rounded p-3">
             <summary className="cursor-pointer text-sm text-slate-300">Infra Helm values (optional)</summary>
@@ -260,26 +293,54 @@ export function BootstrapPage() {
               checked={installModelServers}
               onChange={(e) => setInstallModelServers(e.target.checked)}
             />
-            Deploy model servers on nodes labeled{' '}
-            <code className="text-slate-300">llm-d.ai/role=model-server</code>
+            {useSim ? (
+              <>Deploy <code className="text-slate-300">llm-d-inference-sim</code> model servers (no GPU)</>
+            ) : (
+              <>
+                Deploy model servers on nodes labeled{' '}
+                <code className="text-slate-300">llm-d.ai/role=model-server</code>
+              </>
+            )}
           </label>
           {installModelServers && (
             <div>
-              <label className="text-sm text-slate-400">Model URI (lab-safe default)</label>
+              <label className="text-sm text-slate-400">
+                {useSim ? 'Simulated model name' : 'Model URI (lab-safe default)'}
+              </label>
               <input
                 className="w-full mt-1 bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm font-mono"
                 value={modelUri}
                 onChange={(e) => setModelUri(e.target.value)}
-                placeholder="Qwen/Qwen3-0.6B"
+                placeholder={useSim ? 'random' : 'Qwen/Qwen3-0.6B'}
               />
+              {useSim && (
+                <div className="mt-3">
+                  <label className="text-sm text-slate-400">Simulated model-server replicas</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={16}
+                    className="w-full mt-1 bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm font-mono"
+                    value={simReplicas}
+                    onChange={(e) => setSimReplicas(Math.max(1, Math.min(16, Number(e.target.value) || 1)))}
+                  />
+                  <p className="text-xs text-slate-500 mt-1">
+                    Replica count for the <code className="text-slate-400">inference-sim</code> Deployment
+                    (InferencePool endpoints). Default 1.
+                  </p>
+                </div>
+              )}
               <p className="text-xs text-slate-500 mt-1">
-                Creates one vLLM Deployment per matching node (matches InferencePool label
-                {' '}<code>llm-d.ai/guide</code>). Use a small model on Jetson/Pi.
+                {useSim
+                  ? 'Deploys ghcr.io/llm-d/llm-d-inference-sim with label llm-d.ai/guide=simulated-accelerators. Use model name “random” for fast startup (no HF download). Dev/CI only — not real performance.'
+                  : 'Creates one vLLM Deployment per matching node (matches InferencePool label llm-d.ai/guide). Use a small model on Jetson/Pi.'}
               </p>
             </div>
           )}
           <div>
-            <label className="text-sm text-slate-400">Hugging Face token (optional)</label>
+            <label className="text-sm text-slate-400">
+              Hugging Face token {useSim ? '(not required for sim)' : '(optional)'}
+            </label>
             <input
               type="password"
               className="w-full mt-1 bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm"
@@ -296,8 +357,7 @@ export function BootstrapPage() {
               className="px-4 py-2 bg-slate-800 rounded hover:bg-slate-700 disabled:opacity-50 text-sm"
             >
               {plan.isPending ? 'Planning…' : 'Dry-run Plan'}
-            </button>
-            <button
+            </button>            <button
               onClick={() => install.mutate()}
               disabled={install.isPending || !preflight}
               className="px-4 py-2 bg-blue-600 rounded hover:bg-blue-500 disabled:opacity-50 text-sm"

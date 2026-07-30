@@ -93,7 +93,9 @@ type PlanRequest struct {
 	ChartRepo                string `json:"chartRepo,omitempty"`
 	ChartName                string `json:"chartName,omitempty"`
 	ChartVersion             string `json:"chartVersion,omitempty"`
-	ValuesProfile            string `json:"valuesProfile,omitempty"` // minimal | lab-jetson | none
+	ValuesProfile            string `json:"valuesProfile,omitempty"` // minimal | lab-jetson | cpu-sim | none
+	ModelServerMode          string `json:"modelServerMode,omitempty"` // "" | vllm | sim
+	SimReplicas              int    `json:"simReplicas,omitempty"`
 	InfraValuesPath          string `json:"infraValuesPath,omitempty"`
 	InfraValuesYAML          string `json:"infraValuesYaml,omitempty"`
 	ObservabilityValuesPath  string `json:"observabilityValuesPath,omitempty"`
@@ -131,6 +133,51 @@ func New(k8sClient *k8s.Client, helmClient *helm.Client) *Service {
 		versions: LoadVersions(""),
 		last:     RunStatus{Status: "idle", Steps: emptySteps()},
 	}
+}
+
+// singleNamespaceMode is true when BOOTSTRAP_SINGLE_NAMESPACE is set (OpenShift
+// project-admin installs). Bootstrap never creates Namespaces and keeps
+// observability / status ConfigMaps in the target project.
+func singleNamespaceMode() bool {
+	v := strings.TrimSpace(strings.ToLower(os.Getenv("BOOTSTRAP_SINGLE_NAMESPACE")))
+	return v == "1" || v == "true" || v == "yes"
+}
+
+// defaultBootstrapNamespace is used when the request omits namespace.
+func defaultBootstrapNamespace() string {
+	if ns := strings.TrimSpace(os.Getenv("BOOTSTRAP_STATUS_NAMESPACE")); ns != "" {
+		return ns
+	}
+	if allowed := strings.TrimSpace(os.Getenv("ALLOWED_NAMESPACES")); allowed != "" {
+		parts := strings.Split(allowed, ",")
+		if len(parts) > 0 {
+			if ns := strings.TrimSpace(parts[0]); ns != "" {
+				return ns
+			}
+		}
+	}
+	return "llm-d"
+}
+
+// monitoringNamespace is where kube-prometheus-stack is installed.
+func (s *Service) monitoringNamespace(req PlanRequest) string {
+	if singleNamespaceMode() {
+		return req.Namespace
+	}
+	ns := s.versions.KubePrometheusNamespace
+	if ns == "" {
+		return "llm-d-monitoring"
+	}
+	return ns
+}
+
+// ensureInstallNamespace creates the target namespace unless single-namespace
+// mode is on (project already exists; Namespace create/get is often Forbidden).
+func (s *Service) ensureInstallNamespace(ctx context.Context, name string) error {
+	if singleNamespaceMode() {
+		return nil
+	}
+	return s.k8s.EnsureNamespace(ctx, name)
 }
 
 func emptySteps() []StepResult {
@@ -190,7 +237,7 @@ func (s *Service) Preflight(ctx context.Context, namespace string) (*PreflightRe
 // Plan validates the request and records a step plan without mutating the cluster.
 func (s *Service) Plan(ctx context.Context, req PlanRequest) (*RunStatus, error) {
 	if req.Namespace == "" {
-		req.Namespace = "llm-d"
+		req.Namespace = defaultBootstrapNamespace()
 	}
 	pf, err := s.Preflight(ctx, req.Namespace)
 	if err != nil {
@@ -205,7 +252,11 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (*RunStatus, error)
 			}
 		}
 	}
-	set(StepPreflight, StepOK, fmt.Sprintf("warnings=%d", len(pf.Warnings)))
+	preflightMsg := fmt.Sprintf("warnings=%d", len(pf.Warnings))
+	if singleNamespaceMode() {
+		preflightMsg += "; single-namespace mode (no Namespace create)"
+	}
+	set(StepPreflight, StepOK, preflightMsg)
 
 	gwOK := false
 	gaieOK := false
@@ -213,23 +264,46 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (*RunStatus, error)
 		if c.Plural == "gateways" && c.Found {
 			gwOK = true
 		}
-		if c.Plural == "inferencepools" && c.Found {
+		// Require stable GAIE (k8s.io/v1). Legacy x-k8s.io alone is not enough for llm-d ≥ 0.9.
+		if c.Plural == "inferencepools" && c.Group == "inference.networking.k8s.io" && c.Found {
 			gaieOK = true
 		}
 	}
 	if gwOK {
 		set(StepGatewayCRDs, StepSkipped, "Gateway API already present")
+	} else if singleNamespaceMode() {
+		set(StepGatewayCRDs, StepFailed, "Gateway API CRDs missing — ask a cluster admin to install them (project Bootstrap cannot create CRDs)")
+		out := &RunStatus{
+			Status: "failed", Message: "Gateway API CRDs missing — cluster admin required",
+			Namespace: req.Namespace, Steps: steps,
+		}
+		s.mu.Lock()
+		s.last = *out
+		s.mu.Unlock()
+		return out, fmt.Errorf("Gateway API CRDs missing — cluster admin required")
 	} else {
 		set(StepGatewayCRDs, StepPending, "Will apply "+s.versions.GatewayAPIVersion)
 	}
 	if gaieOK {
 		set(StepGAIECRDs, StepSkipped, "InferencePool CRD already present")
+	} else if singleNamespaceMode() {
+		set(StepGAIECRDs, StepFailed, "InferencePool CRD missing — ask a cluster admin to install GAIE (project Bootstrap cannot create CRDs)")
+		out := &RunStatus{
+			Status: "failed", Message: "InferencePool CRD missing — cluster admin required",
+			Namespace: req.Namespace, Steps: steps,
+		}
+		s.mu.Lock()
+		s.last = *out
+		s.mu.Unlock()
+		return out, fmt.Errorf("InferencePool CRD missing — cluster admin required")
 	} else {
 		set(StepGAIECRDs, StepPending, "Will apply GAIE "+s.versions.GAIEVersion)
 	}
-	if req.SkipGPUPlugin || pf.HasAllocatableGPU || !pf.HasGPU {
+	if req.SkipGPUPlugin || pf.HasAllocatableGPU || !pf.HasGPU || singleNamespaceMode() {
 		msg := "skipped"
-		if pf.HasAllocatableGPU {
+		if singleNamespaceMode() && pf.HasGPU && !pf.HasAllocatableGPU && !req.SkipGPUPlugin {
+			msg = "single-namespace mode cannot install cluster device plugin"
+		} else if pf.HasAllocatableGPU {
 			msg = "GPU already allocatable"
 		} else if !pf.HasGPU {
 			msg = "no GPU capacity"
@@ -262,6 +336,9 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (*RunStatus, error)
 			s.mu.Unlock()
 			return out, err
 		} else {
+			if singleNamespaceMode() {
+				msg = msg + " (into " + req.Namespace + ")"
+			}
 			set(StepObservability, StepPending, msg)
 		}
 	} else {
@@ -275,11 +352,33 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (*RunStatus, error)
 	if req.SkipModelServers {
 		set(StepModelServers, StepSkipped, "model servers disabled")
 	} else {
-		model := req.ModelURI
-		if model == "" {
-			model = s.versions.DefaultModelURI
+		mode := resolveModelServerMode(req, pf.HasGPU)
+		if mode == "sim" {
+			model := req.ModelURI
+			if model == "" {
+				model = s.versions.InferenceSimDefaultModel
+			}
+			if model == "" {
+				model = "random"
+			}
+			set(StepModelServers, StepPending, "Will deploy llm-d-inference-sim ("+model+")")
+		} else if !pf.HasGPU {
+			set(StepModelServers, StepFailed, "vLLM model servers require GPUs — use valuesProfile=cpu-sim")
+			out := &RunStatus{
+				Status: "failed", Message: "vLLM model servers require GPUs — use valuesProfile=cpu-sim",
+				Namespace: req.Namespace, Steps: steps,
+			}
+			s.mu.Lock()
+			s.last = *out
+			s.mu.Unlock()
+			return out, fmt.Errorf("vLLM model servers require GPUs — use valuesProfile=cpu-sim")
+		} else {
+			model := req.ModelURI
+			if model == "" {
+				model = s.versions.DefaultModelURI
+			}
+			set(StepModelServers, StepPending, "Will deploy "+model+" on model-server nodes")
 		}
-		set(StepModelServers, StepPending, "Will deploy "+model+" on model-server nodes")
 	}
 	set(StepWireGUI, StepPending, "Will wire Prom/Grafana env when possible")
 
@@ -303,7 +402,7 @@ func (s *Service) Install(ctx context.Context, req PlanRequest) error {
 	defer s.installMu.Unlock()
 
 	if req.Namespace == "" {
-		req.Namespace = "llm-d"
+		req.Namespace = defaultBootstrapNamespace()
 	}
 	if req.ReleaseName == "" {
 		req.ReleaseName = "llm-d-infra"
@@ -340,7 +439,7 @@ func (s *Service) Install(ctx context.Context, req PlanRequest) error {
 	}); err != nil {
 		return err
 	}
-	if err := s.k8s.EnsureNamespace(ctx, req.Namespace); err != nil {
+	if err := s.ensureInstallNamespace(ctx, req.Namespace); err != nil {
 		s.fail(err.Error())
 		return err
 	}
@@ -354,17 +453,25 @@ func (s *Service) Install(ctx context.Context, req PlanRequest) error {
 	}
 	if stepStatus(s.Status().Steps, StepGAIECRDs) != StepSkipped {
 		if err := run(StepGAIECRDs, func() error {
-			return s.k8s.ApplyYAMLURL(ctx, s.versions.GAIEURL)
+			if err := s.k8s.ApplyYAMLURL(ctx, s.versions.GAIEURL); err != nil {
+				return err
+			}
+			// llm-d-router-standalone renders InferencePool as inference.networking.k8s.io/v1.
+			// Older GAIE pins (e.g. v0.3) only install x-k8s.io and must not count as success.
+			if !s.k8s.Registry.CheckCRDInstalled(ctx, "inference.networking.k8s.io", "v1", "inferencepools") {
+				return fmt.Errorf("GAIE %s applied but InferencePool CRD inference.networking.k8s.io/v1 is still missing — bump gaie_version (≥ v1.0.0)", s.versions.GAIEVersion)
+			}
+			return nil
 		}); err != nil {
-			// GAIE URL may 404 on some versions — surface but allow continue with warning
-			s.updateStep(StepGAIECRDs, StepFailed, err.Error()+"; install GAIE CRDs manually if needed")
-			// Don't abort entire bootstrap for GAIE fetch failures if infra might still work
+			return err
 		}
 	}
 	if stepStatus(s.Status().Steps, StepGPUPlugin) != StepSkipped {
 		if err := run(StepGPUPlugin, func() error {
 			ns := s.versions.NVIDIADevicePluginNamespace
-			_ = s.k8s.EnsureNamespace(ctx, ns)
+			if err := s.ensureInstallNamespace(ctx, ns); err != nil {
+				return err
+			}
 			_, err := s.helm.InstallOrUpgrade(ctx, helm.InstallRequest{
 				ReleaseName: "nvidia-device-plugin",
 				Namespace:   ns,
@@ -429,8 +536,10 @@ func (s *Service) Install(ctx context.Context, req PlanRequest) error {
 	}
 	if stepStatus(s.Status().Steps, StepObservability) != StepSkipped {
 		if err := run(StepObservability, func() error {
-			ns := s.versions.KubePrometheusNamespace
-			_ = s.k8s.EnsureNamespace(ctx, ns)
+			ns := s.monitoringNamespace(req)
+			if err := s.ensureInstallNamespace(ctx, ns); err != nil {
+				return err
+			}
 			values, err := s.resolveObservabilityValues(req)
 			if err != nil {
 				return err
@@ -482,7 +591,7 @@ func (s *Service) Install(ctx context.Context, req PlanRequest) error {
 			s.updateStep(StepWireGUI, StepSkipped, "observability not installed")
 			return nil
 		}
-		monNS := s.versions.KubePrometheusNamespace
+		monNS := s.monitoringNamespace(req)
 		promURL, grafURL, err := s.k8s.DiscoverObservabilityURLs(ctx, monNS)
 		if err != nil {
 			s.updateStep(StepWireGUI, StepSkipped, "observability endpoints: "+err.Error())
@@ -492,7 +601,10 @@ func (s *Service) Install(ctx context.Context, req PlanRequest) error {
 		if guiNS == "" {
 			guiNS = "llm-d-gui"
 		}
-		_ = s.k8s.EnsureNamespace(ctx, guiNS)
+		if err := s.ensureInstallNamespace(ctx, guiNS); err != nil {
+			s.updateStep(StepWireGUI, StepSkipped, "gui namespace: "+err.Error())
+			return nil
+		}
 		if err := s.writeObservabilityConfig(ctx, guiNS, promURL, grafURL); err != nil {
 			s.updateStep(StepWireGUI, StepSkipped, "observability ConfigMap: "+err.Error())
 			return nil
@@ -590,7 +702,7 @@ func (s *Service) persistStatus(ctx context.Context) error {
 	s.mu.Lock()
 	raw, _ := json.Marshal(s.last)
 	s.mu.Unlock()
-	_ = s.k8s.EnsureNamespace(ctx, ns)
+	_ = s.ensureInstallNamespace(ctx, ns)
 	_, err := s.k8s.CreateOrUpdateConfigMap(ctx, ns, &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
 		Data:       map[string]string{"status.json": string(raw)},
@@ -635,11 +747,37 @@ func normalizeValuesProfile(p string) string {
 		return "minimal"
 	case "lab-jetson", "jetson", "lab":
 		return "lab-jetson"
+	case "cpu-sim", "cpusim", "sim", "kind":
+		return "cpu-sim"
 	case "none":
 		return "none"
 	default:
 		return p
 	}
+}
+
+// resolveModelServerMode returns "sim" or "vllm".
+// cpu-sim profile, explicit ModelServerMode=sim, or no GPU → sim.
+// lab-jetson and explicit vllm stay on the GPU vLLM path.
+func resolveModelServerMode(req PlanRequest, hasGPU bool) string {
+	mode := strings.TrimSpace(strings.ToLower(req.ModelServerMode))
+	profile := normalizeValuesProfile(req.ValuesProfile)
+	switch mode {
+	case "sim", "inference-sim", "cpu-sim":
+		return "sim"
+	case "vllm":
+		return "vllm"
+	}
+	if profile == "cpu-sim" {
+		return "sim"
+	}
+	if profile == "lab-jetson" {
+		return "vllm"
+	}
+	if !hasGPU {
+		return "sim"
+	}
+	return "vllm"
 }
 
 func (s *Service) resolveInfraValues(req PlanRequest, chart string) (map[string]any, error) {
@@ -650,9 +788,11 @@ func (s *Service) resolveInfraValues(req PlanRequest, chart string) (map[string]
 		base = map[string]any{}
 	case "lab-jetson":
 		base = labJetsonInfraValues(chart)
+	case "cpu-sim":
+		base = cpuSimInfraValues(chart, s.versions.InferenceSimGuideLabel)
 	default:
 		if profile != "minimal" {
-			return nil, fmt.Errorf("unknown valuesProfile %q (use minimal, lab-jetson, or none)", req.ValuesProfile)
+			return nil, fmt.Errorf("unknown valuesProfile %q (use minimal, lab-jetson, cpu-sim, or none)", req.ValuesProfile)
 		}
 		base = minimalInfraValues(chart)
 	}
@@ -671,9 +811,11 @@ func (s *Service) resolveObservabilityValues(req PlanRequest) (map[string]any, e
 		base = map[string]any{}
 	case "lab-jetson":
 		base = labJetsonObservabilityValues()
+	case "cpu-sim":
+		base = cpuSimObservabilityValues()
 	default:
 		if profile != "minimal" {
-			return nil, fmt.Errorf("unknown valuesProfile %q (use minimal, lab-jetson, or none)", req.ValuesProfile)
+			return nil, fmt.Errorf("unknown valuesProfile %q (use minimal, lab-jetson, cpu-sim, or none)", req.ValuesProfile)
 		}
 		base = minimalObservabilityValues()
 	}
@@ -746,6 +888,32 @@ func minimalInfraValues(chart string) map[string]any {
 	}
 }
 
+// cpuSimInfraValues is the Kind / CPU-only profile using llm-d-inference-sim labels.
+// Chart defaults request 8 CPU (epp) + 4 CPU (envoy) — unschedulable on typical Kind nodes.
+func cpuSimInfraValues(chart, guideLabel string) map[string]any {
+	base := minimalInfraValues(chart)
+	if len(base) == 0 {
+		return base
+	}
+	if guideLabel == "" {
+		guideLabel = "simulated-accelerators"
+	}
+	smallRes := map[string]any{
+		"requests": map[string]any{"cpu": "50m", "memory": "128Mi"},
+		"limits":   map[string]any{"cpu": "500m", "memory": "512Mi"},
+	}
+	router := base["router"].(map[string]any)
+	ms := router["modelServers"].(map[string]any)
+	ms["matchLabels"] = map[string]any{
+		"llm-d.ai/guide": guideLabel,
+	}
+	epp := router["epp"].(map[string]any)
+	epp["resources"] = smallRes
+	proxy := router["proxy"].(map[string]any)
+	proxy["resources"] = smallRes
+	return base
+}
+
 // labJetsonInfraValues is the Pi/Jetson lab profile (small resources + guide label).
 func labJetsonInfraValues(chart string) map[string]any {
 	if chart != "llm-d-router-standalone" && chart != "llm-d-infra" {
@@ -814,6 +982,41 @@ func labJetsonInfraValues(chart string) map[string]any {
 func minimalObservabilityValues() map[string]any {
 	// Do not embed Grafana admin passwords in source; set via custom values / Settings.
 	return map[string]any{}
+}
+
+// cpuSimObservabilityValues is a Kind-friendly kube-prometheus-stack profile:
+// small requests, no Alertmanager, emptyDir TSDB (no PVC).
+func cpuSimObservabilityValues() map[string]any {
+	small := map[string]any{
+		"requests": map[string]any{"cpu": "50m", "memory": "256Mi"},
+		"limits":   map[string]any{"cpu": "500m", "memory": "1Gi"},
+	}
+	out := map[string]any{
+		"alertmanager": map[string]any{
+			"enabled": false,
+		},
+		"prometheus": map[string]any{
+			"prometheusSpec": map[string]any{
+				"replicas":  1,
+				"resources": small,
+				// Avoid PVC binding issues on Kind / Docker Desktop.
+				"storageSpec": map[string]any{},
+			},
+		},
+		"prometheusOperator": map[string]any{
+			"resources": small,
+		},
+		"grafana": map[string]any{
+			"resources": small,
+		},
+		"kube-state-metrics": map[string]any{
+			"resources": small,
+		},
+	}
+	if p := os.Getenv("GRAFANA_PASSWORD"); p != "" {
+		out["grafana"].(map[string]any)["adminPassword"] = p
+	}
+	return out
 }
 
 // labJetsonObservabilityValues keeps Prometheus/Grafana off GPU / model-server nodes.

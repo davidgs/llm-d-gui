@@ -70,7 +70,9 @@ kubectl -n llm-d-gui get svc llm-d-gui
 
 1. Open Bootstrap → Run preflight.  
 2. Target namespace `llm-d`, enable observability if desired, paste HF token if needed.  
-3. Set **Helm values profile** to **Lab Jetson** (or **None** and point at site files).  
+3. Set **Helm values profile**:
+   - **Lab Jetson** for real vLLM on GPU nodes (this lab’s default), **or**
+   - **CPU Simulator** if you want `llm-d-inference-sim` with no GPUs (Kind/dev only).  
    Optionally set infra values path to `/root/llm-d-router-values.yaml` (must be under
    `HELM_VALUES_DIRS`, which includes `/root` by default).  
 4. Plan → Install; wait for all steps Ready.  
@@ -90,13 +92,15 @@ kubectl -n llm-d patch svc llm-d-router-epp -p '{"spec":{"type":"NodePort"}}'
 kubectl apply -f /root/vllm-jetson.yaml
 ```
 
-5. Bootstrap creates **model servers** on nodes labeled `llm-d.ai/role=model-server`
-   (default model `Qwen/Qwen3-0.6B`). Leave that enabled for Jetson labs.
+5. With **Lab Jetson**, Bootstrap creates **vLLM model servers** on nodes labeled
+   `llm-d.ai/role=model-server` (default model `Qwen/Qwen3-0.6B`). With **CPU
+   Simulator**, it deploys `inference-sim` instead (no GPU labels / no HF token).
    Helm “first model” presets are optional and meant for enterprise GPUs.
 
 > **Bootstrap installs platform + model servers** (when enabled): CRDs, router/EPP,
-> optional observability, HF secret, one vLLM Deployment per model-server node.
-> Observability is pinned away from nodes labeled `llm-d.ai/role=model-server`.
+> optional observability, HF secret (if provided), and either vLLM per model-server
+> node or a single inference-sim Deployment. On Jetson labs, observability is
+> pinned away from nodes labeled `llm-d.ai/role=model-server`.
 
 
 ## 4. Verify
